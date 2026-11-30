@@ -1,8 +1,14 @@
-# Optical data
+---
+title: Capture optical data
+description: Receive live ABB1 optical frames and prepare a baseline for HbO and HbR.
+sidebar_position: 4
+---
+
+# Capture optical data
 
 ## Receive live frames
 
-Use `frames()` for passive ABB1 notifications. On the Mendi V4 headband tested on Windows, enabling ABB5 notifications prompted an ABB1 optical frame. Select `request_optical=True` to repeat that sequence. The client keeps ABB4 notifications enabled during the session. For each request it enables ABB5 notifications, waits up to three seconds for ABB1, stops the ABB5 subscription, and waits two seconds before repeating. ABB5 itself carries diagnostics.
+Power on the headband, disconnect USB, and place it on your forehead. Run the following program to request three frames from a headband that responds to the ABB5 subscription sequence. If your firmware already streams ABB1 continuously, omit `request_optical=True`. See [how the BLE subscriptions work](explanation/measurements.md#ble-subscriptions).
 
 ```python
 import asyncio
@@ -22,13 +28,11 @@ async def main():
 asyncio.run(main())
 ```
 
-Use one consumer per subscription. When the buffer fills, the next frame replaces the oldest pending frame. Disconnecting ends iteration. A connected headband can stay silent, so use a deadline when the application needs one.
+Use one consumer per subscription. If the deadline expires or optical fields are missing, follow [the troubleshooting guide](how-to/troubleshoot.md#the-headband-connects-but-no-optical-frames-arrive).
 
 ## Estimate HbO and HbR changes
 
-`HemoglobinCalibration` uses the [modified Beer–Lambert law](https://doi.org/10.1088/0031-9155/33/12/008) to estimate changes in oxygenated hemoglobin (HbO) and deoxygenated hemoglobin (HbR) relative to a baseline. Use a stable baseline from the same channel, headband position, and optical settings as the measurement.
-
-Supply decadic molar extinction coefficients (M⁻¹ cm⁻¹) for both wavelengths and chromophores and effective optical path lengths (cm) for the selected channel. The V4 schema does not provide those calibration values, so the library requires them from the caller.
+Capture a stable baseline frame after positioning the headband. Keep the position and optical settings fixed when measuring subsequent frames. Construct a calibration with the [coefficients and path lengths for the selected channel](api.md#hemoglobin), then pass each measurement and the baseline to `estimate()`.
 
 ```python
 from mendi_link import Frame, HemoglobinCalibration
@@ -41,4 +45,6 @@ def left_channel_change(
     return change.delta_hbo_um, change.delta_hbr_um
 ```
 
-The estimator subtracts ambient counts from IR and red separately in each frame, computes `log10(baseline / current)` for each corrected intensity, and solves for the two changes in µmol/L. Nonpositive corrected counts raise `ValueError`. Motion, poor contact, and changes in LED intensity can affect results. The conversion has been tested against known synthetic inputs. Its accuracy on Mendi hardware has yet to be validated against reference measurements.
+If a frame raises `ValueError` because corrected intensity is nonpositive, inspect IR, red, and ambient counts on that channel and capture a new baseline once contact is stable. See [how the estimator works](explanation/measurements.md#hemoglobin-estimation).
+
+To capture and print the changes from a terminal, use the [CLI example](how-to/hemoglobin-cli.md).

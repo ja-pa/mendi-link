@@ -5,12 +5,24 @@ repo_url: https://github.com/ja-pa/mendi-link
 theme:
   name: mkdocs
 strict: true
+hooks:
+  - scripts/check_docs.py
 validation:
+  nav:
+    omitted_files: warn
   links:
     not_found: warn
     anchors: warn
 nav:
   - Overview: index.md
-  - Quick start: quickstart.md
-  - Optical data: optical-data.md
-  - API reference: api.md
+  - Tutorials:
+      - Quick start: quickstart.md
+      - Calculate a change offline: tutorials/hemoglobin.md
+  - How-to guides:
+      - Capture optical data: optical-data.md
+      - Print HbO and HbR in the terminal: how-to/hemoglobin-cli.md
+      - Troubleshoot a connection: how-to/troubleshoot.md
+  - Reference:
+      - Python API: api.md
+  - Explanation:
+      - From BLE to HbO and HbR: explanation/measurements.md

@@ -1,14 +1,24 @@
+---
+title: Quick start
+description: Install the release wheel and read a battery and sensor snapshot.
+sidebar_position: 2
+---
+
 # Quick start
 
 You need Python 3.11 or later, a Bluetooth LE adapter, and a powered-on Mendi V4 headband in range. Close the Mendi app if it is connected to the headband.
 
-Install from the project directory:
+## Install the release wheel
+
+Download the wheel from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases). Run this command from the download directory, using the filename shown on the release page:
 
 ```sh
-python -m pip install .
+python -m pip install mendi_link-0.1.1-py3-none-any.whl
 ```
 
 ## Read a battery and a snapshot
+
+Save the following program as `read_headband.py`:
 
 ```python
 import asyncio
@@ -29,8 +39,10 @@ async def main():
 asyncio.run(main())
 ```
 
-The connection closes when its context exits. A sensor snapshot can contain only motion and temperature when the optical sensor is idle. See [Optical data](optical-data.md) for live readings.
+Run the program:
 
-## Choose a headband
+```sh
+python read_headband.py
+```
 
-If several headbands are nearby, call `await discover()` inside your coroutine and inspect each device's `name` and `address`. Pass the chosen device to `connect(device)`. An empty list means the scan found no match. Check power, Bluetooth availability, range, and whether another app is still connected.
+The first line shows battery voltage and estimated charge. The second shows headband temperature and one raw accelerometer count. The connection closes when its context exits. See [the troubleshooting guide](how-to/troubleshoot.md) if the scan times out, or [capture optical data](optical-data.md) when you're ready to subscribe.
