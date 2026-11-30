@@ -1,43 +1,26 @@
 ---
-title: Calculate a change offline
-description: Run the hemoglobin estimator on two synthetic optical frames.
+title: Run an offline measurement
+description: Calculate a known concentration change from synthetic frames.
 sidebar_position: 3
 ---
 
-# Calculate a change offline
+# Run an offline measurement
 
-In this lesson you'll use two synthetic frames to calculate changes in HbO and HbR. Install the package as shown in [Quick start](../quickstart.md#install-the-release-wheel). The lesson runs without a headband.
-
-Save this program as `estimate_demo.py`. The coefficients and path lengths are example inputs for the synthetic frames.
+[Install the wheel](../quickstart.md#install-the-release-wheel), then save this as `offline.py`. The coefficients are synthetic and chosen so you can check the answer by hand.
 
 ```python
 from mendi_link import Frame, HemoglobinCalibration
 
-calibration = HemoglobinCalibration(
-    ir_hbo=1000,
-    ir_hbr=400,
-    red_hbo=200,
-    red_hbr=1200,
-    ir_path_cm=12,
-    red_path_cm=9,
+model = HemoglobinCalibration(
+    ir_hbo=1000, ir_hbr=0, red_hbo=0, red_hbr=1000,
+    ir_path_cm=10, red_path_cm=10,
 )
-baseline = Frame(ir_left=1_010_000, red_left=1_010_000, ambient_left=10_000)
-current = Frame(
-    ir_left=50_000 + round(1_000_000 * 10 ** -0.0816),
-    red_left=50_000 + round(1_000_000 * 10 ** 0.018),
-    ambient_left=50_000,
-)
-
-change = calibration.estimate(current, baseline=baseline)
-print(f"HbO {change.delta_hbo_um:+.2f} µmol/L")
-print(f"HbR {change.delta_hbr_um:+.2f} µmol/L")
+reference = Frame(ir_left=1100, red_left=1100, ambient_left=100)
+sample = Frame(ir_left=200, red_left=1100, ambient_left=100)
+change = model.estimate(sample, baseline=reference)
+print(f"{change.delta_hbo_um:.1f}, {change.delta_hbr_um:.1f}")
 ```
 
-Run it with `python estimate_demo.py`. You should see:
+Run `python offline.py`. Expect `100.0, 0.0` in µmol/L. After ambient subtraction, IR falls from 1000 to 100 counts. The ratio of ten gives a base-ten optical density change of one. In this example only HbO contributes at the IR wavelength.
 
-```text
-HbO +8.00 µmol/L
-HbR -3.00 µmol/L
-```
-
-Both values describe changes from the baseline. With device-specific calibration values in hand, follow [Capture optical data](../optical-data.md) to apply the same call to live frames.
+Pass `reference` as both frames and run again. Both changes become zero. To apply the calculation to headband data, use extinction coefficients for the actual wavelengths and effective path lengths for your detector. See [the measurement model](../explanation/measurements.md).

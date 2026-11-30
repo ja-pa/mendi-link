@@ -1,23 +1,36 @@
 ---
-title: Troubleshoot a connection
-description: Choose a device and diagnose BLE discovery and optical frame failures.
-sidebar_position: 5
+title: Troubleshoot a capture
+description: Diagnose discovery, streaming, and estimation failures.
+sidebar_position: 6
 ---
 
-# Troubleshoot a connection
+# Troubleshoot a capture
 
 ## The scan finds no headband
 
-1. Check that Bluetooth is enabled and the headband is powered on and in range. Close the Mendi app if it is connected to the device.
-2. Run `await discover(timeout=15)` in your coroutine. An empty list means the scan found no matching advertisement.
-3. If several devices match, inspect their `name` and `address`, then pass the chosen `BLEDevice` to `connect(device)`. See [Discovery and connection](../api.md#discovery-and-connection).
+Power on the headband, move it near the adapter, close any app holding its connection, and check Bluetooth access for your Python process. To see which advertisements match, run this script.
+
+```python
+import asyncio
+from mendi_link import discover
+
+async def main():
+    for device in await discover(timeout=15):
+        print(device.name, device.address)
+
+asyncio.run(main())
+```
+
+An empty result means the scan saw no matching advertisement. If several appear, pass the desired device from the result list to `connect(device)`. A service-validation error means the connected peripheral lacks the V4 service.
 
 ## The headband connects but no optical frames arrive
 
-1. Read `await headband.battery()` to confirm that a GATT read works. If `usb_connected` is true, disconnect USB. The tested headband returned battery data on USB but did not deliver optical notifications during that run.
-2. Position the headband and use the [request mode](../optical-data.md#receive-live-frames) with a deadline. A battery read can succeed while ABB1 remains silent.
-3. If frames arrive, check the values of IR, red, and ambient for the same channel. A motion-only snapshot is possible. For hemoglobin estimation, both IR and red must exceed ambient after subtraction.
+A successful battery read verifies the connection. A snapshot with zero optical fields can occur while the sensor is idle. Try [requested capture](../optical-data.md), then inspect the raw counts for the chosen detector. The CSV tool skips samples when either corrected intensity is zero or negative.
 
 ## A stream times out or disconnects
 
-Exit the `frames()` context to release its subscription before opening another one. If the BLE connection dropped, exit the `connect()` context and reconnect before subscribing again. For a bug report, include the library version, OS, headband firmware if known, USB state, request mode, and the exception or observed frame fields.
+A connected peripheral can stay silent. Apply an application deadline with `asyncio.timeout()`. A disconnect ends iteration, so check the sample count before accepting a capture. Exit both context managers before opening a fresh session. A second subscription on the same connection raises `RuntimeError`.
+
+## The estimator rejects a reading
+
+Check both frames. Each detector needs positive infrared and red counts after ambient subtraction. If the error occurs when creating the calibration, check the six parameters against the [API reference](../api.md#hemoglobin).

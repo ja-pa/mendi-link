@@ -1,14 +1,12 @@
 ---
-title: Print HbO and HbR in the terminal
-description: Run a Python CLI example with synthetic frames or a calibrated headband.
-sidebar_position: 8
+title: Record changes as CSV
+description: Run the example script with your detector calibration.
+sidebar_position: 5
 ---
 
-# Print HbO and HbR in the terminal
+# Record changes as CSV
 
-Install `mendi-link` as shown in [Quick start](../quickstart.md#install-the-release-wheel) and save [stream_hemoglobin.py](../examples/stream_hemoglobin.py) in your working directory.
-
-## Check the example without hardware
+[Install the client](../quickstart.md#install-the-release-wheel) and save [stream_hemoglobin.py](../examples/stream_hemoglobin.py) in your working directory. Check the script and CSV format with synthetic frames.
 
 ```sh
 python stream_hemoglobin.py --demo
@@ -19,37 +17,16 @@ delta_hbo_um,delta_hbr_um
 +8.00,-3.00
 ```
 
-The demo uses synthetic input. Its coefficients and path lengths are examples for the test calculation.
+For a live capture, create `calibration.toml` with a `[calibration]` table. Enter all six keys as TOML numbers using values from your detector calibration.
 
-## Measure with a calibrated headband
-
-1. Create `calibration.toml` using this template. Uncomment each key and enter its numeric value for the chosen channel.
-
-   ```toml
-   [calibration]
-   # ir_hbo =
-   # ir_hbr =
-   # red_hbo =
-   # red_hbr =
-   # ir_path_cm =
-   # red_path_cm =
-   ```
-
-   | Key | Meaning |
-   | --- | --- |
-   | `ir_hbo`, `ir_hbr` | Decadic molar extinction coefficients at the IR wavelength in M⁻¹ cm⁻¹. |
-   | `red_hbo`, `red_hbr` | Decadic molar extinction coefficients at the red wavelength in M⁻¹ cm⁻¹. |
-   | `ir_path_cm`, `red_path_cm` | Effective optical path lengths in cm for IR and red. |
-
-2. Power on and position the headband so that the optical contact is stable.
-3. Run the example with your calibration:
+| Keys | Required values |
+| --- | --- |
+| `ir_hbo`, `ir_hbr` | Decadic extinction coefficients for HbO and HbR at the infrared wavelength, in M⁻¹ cm⁻¹ |
+| `red_hbo`, `red_hbr` | Corresponding coefficients at the red wavelength, in M⁻¹ cm⁻¹ |
+| `ir_path_cm`, `red_path_cm` | Effective path lengths in cm for each wavelength |
 
 ```sh
-python stream_hemoglobin.py --calibration calibration.toml --channel left --samples 5
+python stream_hemoglobin.py --calibration calibration.toml --channel left --samples 5 > changes.csv
 ```
 
-Use `right` or `pulse` when your calibration is for that detector. The example requests optical frames by default. Add `--passive` if your headband already sends continuous ABB1 notifications.
-
-The first frame with positive ambient-corrected IR and red sets the baseline. Each subsequent usable frame produces one CSV row with **ΔHbO and ΔHbR in µmol/L**. Keep the headband position and LED settings fixed. The script skips frames with unusable intensities and exits if it waits more than 20 seconds for a usable frame. See [troubleshooting](troubleshoot.md#the-headband-connects-but-no-optical-frames-arrive) if no readings appear.
-
-To adapt the script, follow [the terminal data flow](../explanation/codebase.md#trace-a-terminal-reading) through the capture loop, estimator, and CSV output.
+The first usable frame establishes the baseline. Each of the next five usable frames adds one CSV row in µmol/L. Choose `left` (default), `right`, or `pulse` to match your calibration. Add `--passive` for continuous notifications. Setup has a 25-second deadline, and each usable frame has a 20-second deadline. If capture ends early, check the terminal error and count the rows before using the file.

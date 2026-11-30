@@ -1,16 +1,16 @@
 ---
-title: Quick start
-description: Install the release wheel and read a battery and sensor snapshot.
+title: Read your first headband
+description: Verify a Bluetooth connection with two device reads.
 sidebar_position: 2
 ---
 
-# Quick start
+# Read your first headband
 
-You need Python 3.11 or later, a Bluetooth LE adapter, and a powered-on Mendi V4 headband in range. Close the Mendi app if it is connected to the headband.
+Use Python 3.11 or later, a Bluetooth LE adapter, and a powered-on V4 in range. Close the phone app if it holds the headband connection.
 
 ## Install the release wheel
 
-Download the wheel from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases). Run this command from the download directory, using the filename shown on the release page:
+Download the wheel from the [0.1.4 release](https://github.com/ja-pa/mendi-link/releases/tag/v0.1.4). From its download directory run:
 
 ```sh
 python -m pip install mendi_link-0.1.4-py3-none-any.whl
@@ -18,31 +18,21 @@ python -m pip install mendi_link-0.1.4-py3-none-any.whl
 
 ## Read a battery and a snapshot
 
-Save the following program as `read_headband.py`:
+Save this program as `read_headband.py`. The outer deadline covers discovery, connection, and both reads.
 
 ```python
 import asyncio
-
 from mendi_link import connect
-
 
 async def main():
     async with asyncio.timeout(25):
         async with connect() as headband:
-            battery = await headband.battery()
-            print(f"{battery.voltage_mv} mV, estimated {battery.percentage}%")
-
+            power = await headband.battery()
+            print(f"Battery: {power.voltage_mv} mV (about {power.percentage}%)")
             frame = await headband.frame()
-            print(f"{frame.temperature_c} °C, accelerometer X: {frame.acc_x}")
-
+            print(f"Temperature: {frame.temperature_c:.1f} °C")
 
 asyncio.run(main())
 ```
 
-Run the program:
-
-```sh
-python read_headband.py
-```
-
-The first line shows battery voltage and estimated charge. The second shows headband temperature and one raw accelerometer count. The connection closes when its context exits. See [the troubleshooting guide](how-to/troubleshoot.md) if the scan times out, or [capture optical data](optical-data.md) when you're ready to subscribe.
+Run `python read_headband.py`. Two lines followed by a return to the shell indicate that both reads completed and the context manager released the connection. Optical fields can be zero in an idle snapshot. Continue with [optical capture](optical-data.md) to receive live readings.

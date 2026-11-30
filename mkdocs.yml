@@ -16,16 +16,17 @@ validation:
     not_found: warn
     anchors: warn
 nav:
-  - Overview: index.md
+  - Start here: index.md
   - Tutorials:
-      - Quick start: quickstart.md
-      - Calculate a change offline: tutorials/hemoglobin.md
+      - Read your first headband: quickstart.md
+      - Run an offline measurement: tutorials/hemoglobin.md
   - How-to guides:
-      - Capture optical data: optical-data.md
-      - Print HbO and HbR in the terminal: how-to/hemoglobin-cli.md
-      - Troubleshoot a connection: how-to/troubleshoot.md
+      - Capture optical samples: optical-data.md
+      - Record changes as CSV: how-to/hemoglobin-cli.md
+      - Troubleshoot a capture: how-to/troubleshoot.md
   - Reference:
       - Python API: api.md
   - Explanation:
-      - From BLE to HbO and HbR: explanation/measurements.md
-      - Codebase guide: explanation/codebase.md
+      - How a measurement is formed: explanation/measurements.md
+      - Follow a frame through the code: explanation/codebase.md
+
