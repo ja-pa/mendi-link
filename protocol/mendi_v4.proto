@@ -1,0 +1,27 @@
+syntax = "proto3";
+package mendi_link.v4;
+
+message Frame {
+  int32 acc_x = 1;
+  int32 acc_y = 2;
+  int32 acc_z = 3;
+  int32 ang_x = 4;
+  int32 ang_y = 5;
+  int32 ang_z = 6;
+  float temperature_c = 7;
+  int32 ir_left = 8;
+  int32 red_left = 9;
+  int32 ambient_left = 10;
+  int32 ir_right = 11;
+  int32 red_right = 12;
+  int32 ambient_right = 13;
+  int32 ir_pulse = 14;
+  int32 red_pulse = 15;
+  int32 ambient_pulse = 16;
+}
+
+message Adc {
+  uint32 voltage_mv = 1;
+  bool charging = 2;
+  bool usb_connected = 3;
+}

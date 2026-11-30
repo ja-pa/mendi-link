@@ -1,0 +1,14 @@
+site_name: mendi-link
+site_description: Asynchronous Python client for Mendi V4 headbands
+theme:
+  name: mkdocs
+strict: true
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+nav:
+  - Overview: index.md
+  - Quick start: quickstart.md
+  - Optical data: optical-data.md
+  - API reference: api.md

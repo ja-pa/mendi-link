@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mendi-link"
+version = "0.1.0"
+description = "Asynchronous Bluetooth LE access to Mendi V4 headbands"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["bleak>=1,<4", "protobuf>=6.31.1,<8"]
+license = "MIT"
+license-files = ["LICENSE", "LICENSES/*"]
+keywords = ["mendi", "bluetooth", "ble", "fnirs"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+docs = ["mkdocs>=1.6,<2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mendi_link"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "protocol", "docs", "mkdocs.yml", "LICENSE", "LICENSES", "README.md", "pyproject.toml"]
