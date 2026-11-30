@@ -10,6 +10,14 @@ sidebar_position: 7
 
 A `Mendi` session uses Bleak to communicate with the headband. ABB1 carries protobuf frames with motion, temperature, and optical channels. ABB4 carries battery telemetry, and ABB5 carries diagnostics. Reading an ABB1 snapshot and subscribing to ABB1 notifications are separate GATT operations.
 
+| BLE characteristic | Data from the headband | How `mendi-link` uses it |
+| --- | --- | --- |
+| ABB1 | Sensor frame with optical counts, motion, and temperature. | `frame()` reads one snapshot. `frames()` listens for new notifications. |
+| ABB4 | Battery voltage, charging state, and USB state. | `battery()` reads the value. Request mode also keeps its notifications enabled. |
+| ABB5 | Diagnostics, including sensor self-test flags and a power-on battery reading. | Request mode cycles its subscription to prompt new ABB1 frames on the tested headband. The diagnostics payload stays internal. |
+
+See the [V4 protocol schema](https://github.com/eugenehp/mendi/blob/main/proto/device_v4.proto) for the wire fields.
+
 Passive streaming leaves the timing to the device. On the headband verified on Windows, the optical request mode kept ABB4 notifications active and toggled the ABB5 subscription to prompt new ABB1 frames. Each request waits up to three seconds for an ABB1 frame, stops ABB5 notifications, and pauses two seconds before repeating. The library discards the ABB4 and ABB5 notification payloads during this mode.
 
 ```mermaid

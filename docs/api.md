@@ -8,6 +8,17 @@ sidebar_position: 6
 
 Import the public API from `mendi_link`.
 
+## Calls at a glance
+
+| What you want to do | Python call | Result |
+| --- | --- | --- |
+| Find nearby headbands | [`await discover()`](#discovery-and-connection) | List of matching BLE devices. |
+| Open a BLE session | [`async with connect() as headband`](#discovery-and-connection) | A `Mendi` session that closes when the context exits. |
+| Check power and USB status | [`await headband.battery()`](#battery) | Battery voltage, status flags, and a voltage-based charge estimate. |
+| Read a sensor snapshot | [`await headband.frame()`](#mendi-session) | One `Frame` with motion, temperature, and any optical data present. |
+| Collect live sensor frames | [`headband.frames(request_optical=True)`](#mendi-session) | Async iterator over ABB1 frames, with extra BLE subscriptions to request optical frames. |
+| Estimate hemoglobin changes | [`calibration.estimate(frame, baseline=baseline)`](#hemoglobin) | Estimated ΔHbO and ΔHbR for one optical channel in µmol/L. |
+
 ## Discovery and connection
 
 | API | Behavior |
@@ -50,12 +61,14 @@ For example, ABB4 bytes `08 90 20 10 01 18 01` decode to the following battery f
 
 ## Frame
 
-| Fields | Units |
-| --- | --- |
-| `acc_x`, `acc_y`, `acc_z` | Raw accelerometer counts. |
-| `ang_x`, `ang_y`, `ang_z` | Raw gyroscope counts. |
-| `temperature_c` | Degrees Celsius as reported by the headband. |
-| `ir_left`, `red_left`, `ambient_left` and their `_right` and `_pulse` counterparts | Raw optical counts. |
+| Fields | Physical meaning | Units and use |
+| --- | --- | --- |
+| `acc_x`, `acc_y`, `acc_z` | Accelerometer output along three axes. | Raw counts. Inspect changes in headband motion or orientation. |
+| `ang_x`, `ang_y`, `ang_z` | Gyroscope output along three axes. | Raw counts. Inspect headband rotation. |
+| `temperature_c` | Temperature reported by the headband. | °C. |
+| `ir_left`, `ir_right`, `ir_pulse` | Detector response under infrared illumination. | Raw counts. One input wavelength for the estimator. |
+| `red_left`, `red_right`, `red_pulse` | Detector response under red illumination. | Raw counts. The second input wavelength for the estimator. |
+| `ambient_left`, `ambient_right`, `ambient_pulse` | Background detector response for each channel. | Raw counts. The estimator subtracts it from both wavelength readings in that channel. |
 
 Omitted protobuf fields read as zero. `frame.ListFields()` lists non-default fields. For proto3 scalar fields, zero and omission are indistinguishable.
 
@@ -66,3 +79,11 @@ Omitted protobuf fields read as zero. `frame.ListFields()` lists non-default fie
 | `HemoglobinCalibration(*, ir_hbo, ir_hbr, red_hbo, red_hbr, ir_path_cm, red_path_cm)` | Four decadic molar extinction coefficients in M⁻¹ cm⁻¹ and two effective optical path lengths in cm. Coefficients must be finite and nonnegative and allow the two hemoglobin species to be distinguished. Path lengths must be finite and positive. |
 | `calibration.estimate(frame, *, baseline, channel="left")` | Returns a `HemoglobinChange` for `left`, `right`, or `pulse`. An invalid channel or unusable optical readings raise `ValueError`. |
 | `HemoglobinChange.delta_hbo_um`, `HemoglobinChange.delta_hbr_um` | Estimated concentration changes in µmol/L relative to `baseline`. |
+
+| Input | Role in the calculation |
+| --- | --- |
+| `frame` | Current optical measurement. |
+| `baseline` | Reference optical measurement defining zero change. |
+| `channel` | Selects matching IR, red, and ambient readings from `left`, `right`, or `pulse`. Use calibration values for that channel. |
+| `ir_hbo`, `ir_hbr`, `red_hbo`, `red_hbr` | Describe how strongly each hemoglobin species absorbs each wavelength. Both wavelengths contribute to both estimates. |
+| `ir_path_cm`, `red_path_cm` | Effective distances that light travels through tissue, accounting for scattering. |

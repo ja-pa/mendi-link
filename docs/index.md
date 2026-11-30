@@ -1,18 +1,31 @@
 ---
 title: mendi-link
-description: Documentation for the asynchronous Mendi V4 Python client.
+description: Learn what the Mendi headband measures and how to read its data in Python.
 sidebar_position: 1
 ---
 
-# mendi-link
+# Welcome to mendi-link
 
-mendi-link is an unofficial asynchronous Python client for Mendi V4 headbands. It reads battery status and sensor snapshots, receives raw optical frames, and estimates changes in oxygenated and deoxygenated hemoglobin when supplied with calibration data.
+## What is Mendi?
 
-| Start here | What you'll do |
+Mendi is a forehead-worn headband designed for neurofeedback. It uses functional near-infrared spectroscopy (fNIRS). The headband emits red and near-infrared light and detects how much light returns from tissue. Oxygenated hemoglobin (HbO) and deoxygenated hemoglobin (HbR) absorb those wavelengths differently. Changes in the detected light can therefore be used to estimate changes in hemoglobin concentration. [How Mendi works](https://help.mendi.io/hc/en-gb/articles/23411724562076-How-Does-Mendi-Work)
+
+`mendi-link` is an unofficial Python library that connects to Mendi V4 over Bluetooth Low Energy (BLE). It reads battery status, motion and temperature snapshots, and raw optical counts. With calibration coefficients and a baseline frame, it can also estimate changes in HbO and HbR.
+
+## User guide
+
+1. [Install the wheel and read your first snapshot](quickstart.md) to check the connection, battery, and sensor values.
+2. [Capture optical frames](optical-data.md) to read IR, red, and ambient counts from the headband.
+3. [Print HbO and HbR in the terminal](how-to/hemoglobin-cli.md) when you have calibration values, or [work through the offline tutorial](tutorials/hemoglobin.md) with synthetic data.
+
+If a device is missing or the stream is silent, see [Troubleshoot a connection](how-to/troubleshoot.md).
+
+## Reference and concepts
+
+| If you need to… | Read |
 | --- | --- |
-| Tutorials | [Read your first snapshot](quickstart.md) or [calculate HbO and HbR changes offline](tutorials/hemoglobin.md). |
-| How-to guides | [Capture optical frames](optical-data.md), [print HbO and HbR in the terminal](how-to/hemoglobin-cli.md), or [troubleshoot missing connections and frames](how-to/troubleshoot.md). |
-| Reference | Look up signatures, types, units, and errors in the [Python API](api.md). |
-| Explanation | See [how BLE notifications become optical frames and hemoglobin estimates](explanation/measurements.md). |
+| Choose a function for an operation | [Calls at a glance](api.md#calls-at-a-glance) |
+| Interpret a field or its units | [Frame](api.md#frame), [Battery](api.md#battery), and [Hemoglobin](api.md#hemoglobin) |
+| Understand the optical signal, BLE characteristics, or calibration inputs | [From BLE to HbO and HbR](explanation/measurements.md) |
 
 mendi-link is MIT licensed. The [Rust mendi crate](https://docs.rs/crate/mendi/0.0.2) provided the V4 protocol definitions and battery estimate. [mendi-ble-python](https://github.com/BioMycoBit/mendi-ble-python) informed device discovery.
