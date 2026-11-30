@@ -1,5 +1,7 @@
 site_name: mendi-link
 site_description: Asynchronous Python client for Mendi V4 headbands
+site_url: https://ja-pa.github.io/mendi-link/
+repo_url: https://github.com/ja-pa/mendi-link
 theme:
   name: mkdocs
 strict: true

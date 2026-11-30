@@ -95,6 +95,12 @@ The wheel contains generated protobuf bindings and type stubs. The source distri
 uvx --from grpcio-tools==1.73.1 python -m grpc_tools.protoc -Imendi_link=protocol --python_out=src --pyi_out=src mendi_link/mendi_v4.proto
 ```
 
+## GitHub releases
+
+CI runs on pull requests and pushes to `main`. Before tagging the first release, install the built wheel and confirm that `frames(request_optical=True)` returns several successive optical frames on the headband.
+
+Push a `vX.Y.Z` tag that matches `project.version` in `pyproject.toml`. The release workflow tests the wheel, attaches it and the source archive to the GitHub Release, and deploys the matching MkDocs build to GitHub Pages. The first release (`v0.1.0`) is marked as a pre-release. Download the wheel from Releases and install it with `python -m pip install <wheel-file>`. [GitHub Releases](https://github.com/ja-pa/mendi-link/releases) · [Documentation](https://ja-pa.github.io/mendi-link/)
+
 ## License
 
 mendi-link is released under the [MIT License](LICENSE).
