@@ -63,6 +63,10 @@ For example, ABB4 bytes `08 90 20 10 01 18 01` decode to the following battery f
 }
 ```
 
+![Estimated charge stays at zero below 3600 mV, rises linearly to 100 percent at 4100 mV, and then stays there.](assets/workshop/battery-estimate.png)
+
+*At 3850 mV the library reports 50%. The 4112 mV reading above falls on the upper plateau. Workshop Manual, fig. 3, p. 16.* [Battery.percentage implementation](source://src/mendi_link/client.py#Battery.percentage)
+
 ## Frame
 
 A generated protobuf message defined in [`mendi_v4.proto`](source://protocol/mendi_v4.proto) with a [Python type declaration](source://src/mendi_link/mendi_v4_pb2.pyi#Frame).

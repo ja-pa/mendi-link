@@ -10,6 +10,10 @@ sidebar_position: 1
 
 Mendi is a forehead-worn headband designed for neurofeedback. It uses functional near-infrared spectroscopy (fNIRS). The headband emits red and near-infrared light and detects how much light returns from tissue. Oxygenated hemoglobin (HbO) and deoxygenated hemoglobin (HbR) absorb those wavelengths differently. Changes in the detected light can therefore be used to estimate changes in hemoglobin concentration. [How Mendi works](https://help.mendi.io/hc/en-gb/articles/23411724562076-How-Does-Mendi-Work)
 
+![Red and infrared light travel from the headband into tissue and return to a detector.](assets/workshop/optical-measurement.png)
+
+*Optical measurement, schematic. The detector reads returning light at both wavelengths. Adapted from the mendi-link Workshop Manual, fig. 1, p. 4.*
+
 `mendi-link` is an unofficial Python library that connects to Mendi V4 over Bluetooth Low Energy (BLE). It reads battery status, motion and temperature snapshots, and raw optical counts. With calibration coefficients and a baseline frame, it can also estimate changes in HbO and HbR.
 
 ## User guide

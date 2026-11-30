@@ -5,6 +5,8 @@ repo_url: https://github.com/ja-pa/mendi-link
 theme:
   name: mkdocs
 strict: true
+markdown_extensions:
+  - md_in_html
 hooks:
   - scripts/check_docs.py
 validation:
