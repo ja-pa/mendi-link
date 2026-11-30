@@ -27,5 +27,6 @@ If a device is missing or the stream is silent, see [Troubleshoot a connection](
 | Choose a function for an operation | [Calls at a glance](api.md#calls-at-a-glance) |
 | Interpret a field or its units | [Frame](api.md#frame), [Battery](api.md#battery), and [Hemoglobin](api.md#hemoglobin) |
 | Understand the optical signal, BLE characteristics, or calibration inputs | [From BLE to HbO and HbR](explanation/measurements.md) |
+| Find where a call is implemented or where to make a change | [Codebase guide](explanation/codebase.md) |
 
 mendi-link is MIT licensed. The [Rust mendi crate](https://docs.rs/crate/mendi/0.0.2) provided the V4 protocol definitions and battery estimate. [mendi-ble-python](https://github.com/BioMycoBit/mendi-ble-python) informed device discovery.

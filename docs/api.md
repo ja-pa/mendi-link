@@ -6,18 +6,18 @@ sidebar_position: 6
 
 # API reference
 
-Import the public API from `mendi_link`.
+Import the public API from [`mendi_link`](source://src/mendi_link/__init__.py). Use the source links to jump to a definition, or see the [codebase guide](explanation/codebase.md) for how the modules fit together.
 
 ## Calls at a glance
 
-| What you want to do | Python call | Result |
-| --- | --- | --- |
-| Find nearby headbands | [`await discover()`](#discovery-and-connection) | List of matching BLE devices. |
-| Open a BLE session | [`async with connect() as headband`](#discovery-and-connection) | A `Mendi` session that closes when the context exits. |
-| Check power and USB status | [`await headband.battery()`](#battery) | Battery voltage, status flags, and a voltage-based charge estimate. |
-| Read a sensor snapshot | [`await headband.frame()`](#mendi-session) | One `Frame` with motion, temperature, and any optical data present. |
-| Collect live sensor frames | [`headband.frames(request_optical=True)`](#mendi-session) | Async iterator over ABB1 frames, with extra BLE subscriptions to request optical frames. |
-| Estimate hemoglobin changes | [`calibration.estimate(frame, baseline=baseline)`](#hemoglobin) | Estimated ΔHbO and ΔHbR for one optical channel in µmol/L. |
+| What you want to do | Python call | Result | Definition |
+| --- | --- | --- | --- |
+| Find nearby headbands | [`await discover()`](#discovery-and-connection) | List of matching BLE devices. | [`discover`](source://src/mendi_link/client.py#discover) |
+| Open a BLE session | [`async with connect() as headband`](#discovery-and-connection) | A `Mendi` session that closes when the context exits. | [`connect`](source://src/mendi_link/client.py#connect) |
+| Check power and USB status | [`await headband.battery()`](#battery) | Battery voltage, status flags, and a voltage-based charge estimate. | [`Mendi.battery`](source://src/mendi_link/client.py#Mendi.battery) |
+| Read a sensor snapshot | [`await headband.frame()`](#mendi-session) | One `Frame` with motion, temperature, and any optical data present. | [`Mendi.frame`](source://src/mendi_link/client.py#Mendi.frame) |
+| Collect live sensor frames | [`async with headband.frames(request_optical=True) as frames`](#mendi-session) | Async iterator over ABB1 frames, with extra BLE subscriptions to request optical frames. | [`Mendi.frames`](source://src/mendi_link/client.py#Mendi.frames) |
+| Estimate hemoglobin changes | [`calibration.estimate(frame, baseline=baseline)`](#hemoglobin) | Estimated ΔHbO and ΔHbR for one optical channel in µmol/L. | [`HemoglobinCalibration.estimate`](source://src/mendi_link/hemoglobin.py#HemoglobinCalibration.estimate) |
 
 ## Discovery and connection
 
@@ -30,6 +30,8 @@ The connection timeout configures discovery and is passed to Bleak. Use `asyncio
 
 ## Mendi session
 
+The session is implemented by [`Mendi`](source://src/mendi_link/client.py#Mendi).
+
 | Method | Returns or yields |
 | --- | --- |
 | `await headband.battery()` | A `Battery` decoded from ABB4. |
@@ -41,6 +43,8 @@ Use one consumer per iterator. The buffer drops the oldest pending frame when fu
 Bleak errors propagate. Invalid protobuf wire data raises `google.protobuf.message.DecodeError`.
 
 ## Battery
+
+The [`Battery` dataclass](source://src/mendi_link/client.py#Battery) holds the decoded reading.
 
 | Member | Meaning |
 | --- | --- |
@@ -61,6 +65,8 @@ For example, ABB4 bytes `08 90 20 10 01 18 01` decode to the following battery f
 
 ## Frame
 
+A generated protobuf message defined in [`mendi_v4.proto`](source://protocol/mendi_v4.proto) with a [Python type declaration](source://src/mendi_link/mendi_v4_pb2.pyi#Frame).
+
 | Fields | Physical meaning | Units and use |
 | --- | --- | --- |
 | `acc_x`, `acc_y`, `acc_z` | Accelerometer output along three axes. | Raw counts. Inspect changes in headband motion or orientation. |
@@ -73,6 +79,8 @@ For example, ABB4 bytes `08 90 20 10 01 18 01` decode to the following battery f
 Omitted protobuf fields read as zero. `frame.ListFields()` lists non-default fields. For proto3 scalar fields, zero and omission are indistinguishable.
 
 ## Hemoglobin
+
+The conversion uses [`HemoglobinCalibration`](source://src/mendi_link/hemoglobin.py#HemoglobinCalibration) and returns a [`HemoglobinChange`](source://src/mendi_link/hemoglobin.py#HemoglobinChange).
 
 | API | Meaning |
 | --- | --- |

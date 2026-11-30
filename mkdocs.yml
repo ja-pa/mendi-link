@@ -26,3 +26,4 @@ nav:
       - Python API: api.md
   - Explanation:
       - From BLE to HbO and HbR: explanation/measurements.md
+      - Codebase guide: explanation/codebase.md

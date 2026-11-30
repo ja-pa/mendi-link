@@ -13,7 +13,7 @@ You need Python 3.11 or later, a Bluetooth LE adapter, and a powered-on Mendi V4
 Download the wheel from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases). Run this command from the download directory, using the filename shown on the release page:
 
 ```sh
-python -m pip install mendi_link-0.1.2-py3-none-any.whl
+python -m pip install mendi_link-0.1.3-py3-none-any.whl
 ```
 
 ## Read a battery and a snapshot

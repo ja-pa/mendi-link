@@ -51,3 +51,5 @@ python stream_hemoglobin.py --calibration calibration.toml --channel left --samp
 Use `right` or `pulse` when your calibration is for that detector. The example requests optical frames by default. Add `--passive` if your headband already sends continuous ABB1 notifications.
 
 The first frame with positive ambient-corrected IR and red sets the baseline. Each subsequent usable frame produces one CSV row with **ΔHbO and ΔHbR in µmol/L**. Keep the headband position and LED settings fixed. The script skips frames with unusable intensities and exits if it waits more than 20 seconds for a usable frame. See [troubleshooting](troubleshoot.md#the-headband-connects-but-no-optical-frames-arrive) if no readings appear.
+
+To adapt the script, follow [the terminal data flow](../explanation/codebase.md#trace-a-terminal-reading) through the capture loop, estimator, and CSV output.
