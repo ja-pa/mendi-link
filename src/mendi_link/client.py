@@ -93,7 +93,7 @@ class Mendi:
                 enqueue(bytes(data))
                 frame_received.set()
 
-        def ignore_diagnostics(_sender: BleakGATTCharacteristic, _data: bytearray) -> None:
+        def ignore_notification(_sender: BleakGATTCharacteristic, _data: bytearray) -> None:
             pass
 
         async def request_frames() -> None:
@@ -101,7 +101,7 @@ class Mendi:
             try:
                 while self._client.is_connected and not closed.is_set():
                     frame_received.clear()
-                    await self._client.start_notify(DIAGNOSTICS, ignore_diagnostics)
+                    await self._client.start_notify(DIAGNOSTICS, ignore_notification)
                     try:
                         with suppress(TimeoutError):
                             async with asyncio.timeout(3):
@@ -134,8 +134,13 @@ class Mendi:
         self._streaming = True
         try:
             await self._client.start_notify(FRAME, receive)
-            requester = asyncio.create_task(request_frames()) if request_optical else None
+            adc_subscribed = False
+            requester = None
             try:
+                if request_optical:
+                    await self._client.start_notify(ADC, ignore_notification)
+                    adc_subscribed = True
+                    requester = asyncio.create_task(request_frames())
                 yield iterate()
             finally:
                 closed.set()
@@ -145,8 +150,12 @@ class Mendi:
                     if requester is not None:
                         await requester
                 finally:
-                    if self._client.is_connected:
-                        await self._client.stop_notify(FRAME)
+                    try:
+                        if adc_subscribed and self._client.is_connected:
+                            await self._client.stop_notify(ADC)
+                    finally:
+                        if self._client.is_connected:
+                            await self._client.stop_notify(FRAME)
         finally:
             closed.set()
             self._streaming = False

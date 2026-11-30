@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 from google.protobuf.message import DecodeError
 from mendi_link import Battery, Frame, Mendi
-from mendi_link.client import DIAGNOSTICS, FRAME
+from mendi_link.client import ADC, DIAGNOSTICS, FRAME
 
 
 class WireTests(unittest.TestCase):
@@ -45,6 +45,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(characteristic, notifications)
             notifications[characteristic] = callback
             if characteristic == DIAGNOSTICS:
+                self.assertIn(ADC, notifications)
                 request_count += 1
                 payload = Frame(ir_left=request_count).SerializeToString()
                 notifications[FRAME](None, bytearray(payload))
@@ -59,13 +60,13 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
     async def test_optical_request_error_reaches_consumer(self):
         client = Mock(
             is_connected=True,
-            start_notify=AsyncMock(side_effect=[None, OSError("ABB5 unavailable")]),
+            start_notify=AsyncMock(side_effect=[None, None, OSError("ABB5 unavailable")]),
             stop_notify=AsyncMock(),
         )
         async with asyncio.timeout(2), Mendi(client).frames(request_optical=True) as frames:
             with self.assertRaisesRegex(OSError, "ABB5 unavailable"):
                 await anext(frames)
-        client.stop_notify.assert_awaited_once_with(FRAME)
+        self.assertEqual([item.args[0] for item in client.stop_notify.await_args_list], [ADC, FRAME])
 
     async def test_exit_wakes_pending_reader(self):
         client = Mock(is_connected=True, start_notify=AsyncMock(), stop_notify=AsyncMock())

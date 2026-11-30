@@ -40,7 +40,7 @@ BLE errors propagate from Bleak. Invalid protobuf wire data raises `google.proto
 
 ### Requesting optical frames
 
-On the Mendi V4 headband tested with Windows, enabling ABB5 notifications prompted the device to send an optical frame on ABB1. Use `request_optical=True` to repeat that request. The client enables ABB5 notifications, waits up to three seconds for an ABB1 frame, disables ABB5 notifications, and pauses for two seconds before requesting again. The measurements come from ABB1. ABB5 carries diagnostics. Use the default `frames()` on devices that already stream continuously.
+On the Mendi V4 headband tested with Windows, enabling ABB5 notifications prompted the device to send an optical frame on ABB1. Use `request_optical=True` to repeat that request. The client keeps ABB4 notifications enabled during the session. For each request it enables ABB5 notifications, waits up to three seconds for an ABB1 frame, disables ABB5 notifications, and pauses for two seconds before requesting again. The measurements come from ABB1. ABB5 carries diagnostics. Use the default `frames()` on devices that already stream continuously.
 
 ```python
 async with connect() as headband:

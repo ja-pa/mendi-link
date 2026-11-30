@@ -2,7 +2,7 @@
 
 ## Receive live frames
 
-Use `frames()` for passive ABB1 notifications. On the Mendi V4 headband tested on Windows, enabling ABB5 notifications prompted an ABB1 optical frame. Select `request_optical=True` to repeat that sequence. The client enables ABB5 notifications, waits up to three seconds for ABB1, stops the ABB5 subscription, and waits two seconds before repeating. ABB5 itself carries diagnostics.
+Use `frames()` for passive ABB1 notifications. On the Mendi V4 headband tested on Windows, enabling ABB5 notifications prompted an ABB1 optical frame. Select `request_optical=True` to repeat that sequence. The client keeps ABB4 notifications enabled during the session. For each request it enables ABB5 notifications, waits up to three seconds for ABB1, stops the ABB5 subscription, and waits two seconds before repeating. ABB5 itself carries diagnostics.
 
 ```python
 import asyncio
