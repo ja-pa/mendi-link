@@ -14,7 +14,7 @@ Import these names from `mendi_link`. Connection and subscription lifetimes use 
 | `async with connect(device=None, *, timeout=10.0) as headband` | Yields a `Mendi` session. Accepts a discovered device, address string (UUID on macOS), or the first match when omitted. Timeout is in seconds for discovery and is also passed to Bleak. |
 | `await headband.battery()` | A frozen `Battery` record. `Battery.decode(payload)` accepts serialized ADC bytes and raises `ValueError` for absent or zero voltage. |
 | `await headband.frame()` | One decoded `Frame` snapshot from ABB1. |
-| `async with headband.frames(capacity=128, *, request_optical=False) as frames` | Async iterator of decoded frames. Capacity must be positive. When full, the queue drops its oldest pending item. Use one subscription and consumer per connection. |
+| `async with headband.frames(capacity=128, *, request_optical=False, request_pause=2.0) as frames` | Async iterator of decoded frames. Capacity must be positive. When full, the queue drops its oldest pending item. Use one subscription and consumer per connection. |
 
 Automatic discovery raises `TimeoutError` if it finds no match. A missing V4 service raises `ValueError`. BLE operations can raise Bleak errors, and malformed protobuf bytes can raise `google.protobuf.message.DecodeError`.
 

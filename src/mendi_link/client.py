@@ -3,6 +3,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from math import isfinite
 
 from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
@@ -67,13 +68,16 @@ class Mendi:
 
     @asynccontextmanager
     async def frames(
-        self, capacity: int = 128, *, request_optical: bool = False
+        self, capacity: int = 128, *, request_optical: bool = False, request_pause: float = 2.0
     ) -> AsyncIterator[AsyncIterator[Frame]]:
         """Subscribe to ABB1 frames, optionally requesting them via ABB5.
 
         Use request_optical on devices that emit an optical frame when ABB5
-        notifications are enabled. A slow consumer receives the newest buffered frames.
+        notifications are enabled. request_pause is the delay in seconds between requests.
+        A slow consumer receives the newest buffered frames.
         """
+        if not isfinite(request_pause) or request_pause <= 0:
+            raise ValueError("request_pause must be finite and positive")
         if capacity < 1:
             raise ValueError("capacity must be positive")
         if self._streaming:
@@ -111,7 +115,7 @@ class Mendi:
                             await self._client.stop_notify(DIAGNOSTICS)
 
                     with suppress(TimeoutError):
-                        async with asyncio.timeout(2):
+                        async with asyncio.timeout(request_pause):
                             await closed.wait()
             except Exception as exc:
                 if self._client.is_connected:

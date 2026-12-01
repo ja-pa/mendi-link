@@ -52,10 +52,16 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
 
         client.start_notify.side_effect = subscribe
         client.stop_notify.side_effect = notifications.pop
-        async with asyncio.timeout(5), Mendi(client).frames(request_optical=True) as frames:
+        async with asyncio.timeout(1), Mendi(client).frames(request_optical=True, request_pause=0.01) as frames:
             self.assertEqual((await anext(frames)).ir_left, 1)
             self.assertEqual((await anext(frames)).ir_left, 2)
         self.assertEqual(notifications, {})
+
+    async def test_invalid_request_pause(self):
+        for pause in (0, -1, float("inf"), float("nan")):
+            with self.subTest(pause=pause), self.assertRaises(ValueError):
+                async with Mendi(Mock()).frames(request_optical=True, request_pause=pause):
+                    pass
 
     async def test_optical_request_error_reaches_consumer(self):
         client = Mock(
