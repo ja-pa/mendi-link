@@ -35,7 +35,7 @@ python -m pip install .
 Or install a prebuilt `.whl` from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases):
 
 ```sh
-python -m pip install mendi_link-0.1.4-py3-none-any.whl
+python -m pip install mendi_link-0.1.5-py3-none-any.whl
 ```
 
 ---
