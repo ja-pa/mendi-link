@@ -1,32 +1,120 @@
 site_name: mendi-link
-site_description: Asynchronous Python client for Mendi V4 headbands
+site_description: Asynchronous Python client and fNIRS toolkit for Mendi V4 headbands over Bluetooth LE
 site_url: https://ja-pa.github.io/mendi-link/
 repo_url: https://github.com/ja-pa/mendi-link
+repo_name: ja-pa/mendi-link
+
 theme:
-  name: mkdocs
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.path
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
 strict: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            signature_crossrefs: true
+            separate_signature: true
+            show_signature_annotations: true
+            members_order: source
+            merge_init_into_class: true
+
 markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
   - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.betterem
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+
+extra_css:
+  - stylesheets/extra.css
+
 hooks:
   - scripts/check_docs.py
+
 validation:
   nav:
     omitted_files: warn
   links:
     not_found: warn
     anchors: warn
+
 nav:
   - Start here: index.md
   - Tutorials:
       - Read your first headband: quickstart.md
       - Run an offline measurement: tutorials/hemoglobin.md
   - How-to guides:
+      - Discover and select devices: how-to/device-selection.md
       - Capture optical samples: optical-data.md
       - Record changes as CSV: how-to/hemoglobin-cli.md
+      - Build a real-time pipeline: how-to/custom-pipeline.md
       - Troubleshoot a capture: how-to/troubleshoot.md
   - Reference:
       - Python API: api.md
+      - BLE & Protobuf protocol: reference/protocol.md
   - Explanation:
       - How a measurement is formed: explanation/measurements.md
-      - Follow a frame through the code: explanation/codebase.md
-
+      - Architecture & codebase tour: explanation/codebase.md

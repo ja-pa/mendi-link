@@ -1,27 +1,51 @@
 syntax = "proto3";
 package mendi_link.v4;
 
+// Sensor snapshot read from or notified by GATT characteristic ABB1
+// (fc3eabb1-c6c4-49e6-922a-6e551c455af5).
+//
+// In proto3, omitted scalar fields on the wire decode to 0 (or 0.0). Idle
+// snapshots commonly populate motion (fields 1-6) and temperature_c (field 7)
+// while omitting optical counts (fields 8-16).
 message Frame {
+  // Signed linear accelerometer raw counts along device X, Y, Z axes.
   int32 acc_x = 1;
   int32 acc_y = 2;
   int32 acc_z = 3;
+
+  // Signed angular rate / gyroscope raw counts around device X, Y, Z axes.
   int32 ang_x = 4;
   int32 ang_y = 5;
   int32 ang_z = 6;
+
+  // Onboard sensor temperature in degrees Celsius (°C).
   float temperature_c = 7;
+
+  // Left prefrontal detector raw optical counts (infrared, red, dark ambient).
   int32 ir_left = 8;
   int32 red_left = 9;
   int32 ambient_left = 10;
+
+  // Right prefrontal detector raw optical counts (infrared, red, dark ambient).
   int32 ir_right = 11;
   int32 red_right = 12;
   int32 ambient_right = 13;
+
+  // Auxiliary pulse detector raw optical counts (infrared, red, dark ambient).
   int32 ir_pulse = 14;
   int32 red_pulse = 15;
   int32 ambient_pulse = 16;
 }
 
+// Battery and USB power telemetry read from or notified by GATT characteristic
+// ABB4 (fc3eabb4-c6c4-49e6-922a-6e551c455af5).
 message Adc {
+  // Cell potential in millivolts (mV); mendi-link maps 3600..4100 mV to 0..100%.
   uint32 voltage_mv = 1;
+
+  // True when the battery charger is actively charging the cell.
   bool charging = 2;
+
+  // True when external USB VBUS power is connected.
   bool usb_connected = 3;
 }

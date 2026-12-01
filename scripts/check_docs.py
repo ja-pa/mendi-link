@@ -30,7 +30,8 @@ def on_page_markdown(markdown, *, page, config, files):
                 start = number
                 code = []
         elif match and match[1].startswith(fence) and not match[2].strip():
-            if language == "python":
+            lang_token = language.split()[0] if language else ""
+            if lang_token == "python":
                 try:
                     compile(dedent("\n".join(code)), source, "exec")
                 except SyntaxError as error:

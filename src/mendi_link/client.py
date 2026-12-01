@@ -1,4 +1,10 @@
-"""Async BLE access to Mendi V4 optical frames and battery readings."""
+"""Async BLE access to Mendi V4 optical frames and battery readings.
+
+This module implements Bluetooth Low Energy discovery, GATT session management,
+battery decoding, and bounded asynchronous frame streaming over the Mendi V4
+custom GATT service (``fc3eabb0-c6c4-49e6-922a-6e551c455af5``).
+"""
+
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -13,14 +19,28 @@ from bleak.backends.scanner import AdvertisementData
 from .mendi_v4_pb2 import Adc, Frame
 
 SERVICE = "fc3eabb0-c6c4-49e6-922a-6e551c455af5"
+"""Primary BLE GATT service UUID advertised and exposed by Mendi V4 headbands."""
+
 FRAME = "fc3eabb1-c6c4-49e6-922a-6e551c455af5"
+"""ABB1 GATT characteristic UUID carrying serialized :class:`Frame` messages (Read, Notify)."""
+
 ADC = "fc3eabb4-c6c4-49e6-922a-6e551c455af5"
+"""ABB4 GATT characteristic UUID carrying serialized ``Adc`` battery telemetry (Read, Notify)."""
+
 DIAGNOSTICS = "fc3eabb5-c6c4-49e6-922a-6e551c455af5"
+"""ABB5 GATT characteristic UUID for diagnostics notifications used to trigger optical frames."""
 
 
 @dataclass(frozen=True, slots=True)
 class Battery:
-    """Battery voltage and charging status reported by the headband."""
+    """Battery voltage and charging status reported by the headband on ABB4.
+
+    Attributes:
+        voltage_mv: Measured battery potential in millivolts (mV). Always positive
+            when decoded via :meth:`decode`.
+        charging: ``True`` when the onboard charger is actively charging the cell.
+        usb_connected: ``True`` when external USB power is detected.
+    """
 
     voltage_mv: int
     charging: bool
@@ -28,12 +48,31 @@ class Battery:
 
     @property
     def percentage(self) -> int:
-        """Estimate charge by linear interpolation between 3600 and 4100 mV."""
+        """Estimated state of charge (0 to 100%) from linear voltage interpolation.
+
+        Interpolates linearly between ``3600`` mV (``0%``) and ``4100`` mV (``100%``),
+        rounding to the nearest integer percent via ``(voltage_mv - 3600 + 2) // 5``
+        and clamping outside ``[0, 100]``.
+
+        Returns:
+            Rounded integer charge estimate between ``0`` and ``100`` inclusive.
+        """
         return min(100, max(0, (self.voltage_mv - 3600 + 2) // 5))
 
     @classmethod
     def decode(cls, payload: bytes) -> "Battery":
-        """Decode an ABB4 payload. Raise ValueError if voltage is zero or absent."""
+        """Decode a raw ABB4 Protocol Buffers payload into a :class:`Battery` record.
+
+        Args:
+            payload: Raw wire bytes read from or notified by characteristic ``ABB4``.
+
+        Returns:
+            Immutable :class:`Battery` instance populated from the ``Adc`` message.
+
+        Raises:
+            ValueError: If ``voltage_mv`` is omitted or ``0`` in the decoded message.
+            google.protobuf.message.DecodeError: If ``payload`` is not valid wire data.
+        """
         adc = Adc.FromString(payload)
         if not adc.voltage_mv:
             raise ValueError("Battery message contains no usable voltage")
@@ -41,40 +80,137 @@ class Battery:
 
 
 def _matches(device: BLEDevice, adv: AdvertisementData) -> bool:
+    """Return True if a BLE advertisement matches the Mendi V4 service or name prefix."""
     name = adv.local_name or device.name or ""
     return SERVICE in adv.service_uuids or name.casefold().startswith("mendi")
 
 
 async def discover(timeout: float = 10.0) -> list[BLEDevice]:
-    """Find nearby Mendi devices by advertised service or name."""
+    """Scan for nearby Mendi V4 headbands over Bluetooth LE.
+
+    Matches peripherals that either advertise the Mendi V4 GATT service UUID
+    (:data:`SERVICE`) or broadcast a local/device name starting with ``"Mendi"``
+    (case-insensitive).
+
+    Args:
+        timeout: Scan duration in seconds before returning collected matches.
+
+    Returns:
+        List of matching :class:`bleak.backends.device.BLEDevice` records. Returns
+        an empty list when no matching advertisements are observed during the scan.
+
+    Raises:
+        bleak.exc.BleakError: If the host Bluetooth adapter is unavailable, powered
+            off, or lacks OS permissions.
+    """
     found = await BleakScanner.discover(timeout=timeout, return_adv=True)
     return [device for device, adv in found.values() if _matches(device, adv)]
 
 
 class Mendi:
-    """A connected headband. Obtain a session using connect()."""
+    """Active BLE session with a connected Mendi V4 headband.
+
+    Obtain a managed :class:`Mendi` instance using the :func:`connect` asynchronous
+    context manager rather than instantiating this class directly, unless injecting
+    a mock ``BleakClient`` in unit tests.
+
+    Args:
+        client: Connected :class:`bleak.BleakClient` exposing :data:`SERVICE`.
+    """
 
     def __init__(self, client: BleakClient):
         self._client = client
         self._streaming = False
 
     async def battery(self) -> Battery:
-        """Read the headband's current battery voltage and charging status."""
+        """Read the headband's current battery voltage and charging flags from ABB4.
+
+        Returns:
+            Decoded :class:`Battery` snapshot.
+
+        Raises:
+            ValueError: If the ABB4 payload reports zero or missing voltage.
+            google.protobuf.message.DecodeError: If the wire payload is malformed.
+            bleak.exc.BleakError: If the GATT read fails or the device disconnects.
+        """
         return Battery.decode(bytes(await self._client.read_gatt_char(ADC)))
 
     async def frame(self) -> Frame:
-        """Read the latest raw optical, motion and temperature frame."""
+        """Read a single sensor snapshot from characteristic ABB1.
+
+        An idle optical frontend commonly returns a snapshot where motion
+        (``acc_*``, ``ang_*``) and ``temperature_c`` are populated while optical
+        counts (``ir_*``, ``red_*``, ``ambient_*``) default to ``0``. Use
+        :meth:`frames` with ``request_optical=True`` when active optical sampling
+        is needed.
+
+        Returns:
+            Decoded Protocol Buffers :class:`Frame` message.
+
+        Raises:
+            google.protobuf.message.DecodeError: If the ABB1 payload is malformed.
+            bleak.exc.BleakError: If the GATT read fails or the device disconnects.
+        """
         return Frame.FromString(bytes(await self._client.read_gatt_char(FRAME)))
 
     @asynccontextmanager
     async def frames(
         self, capacity: int = 128, *, request_optical: bool = False, request_pause: float = 2.0
     ) -> AsyncIterator[AsyncIterator[Frame]]:
-        """Subscribe to ABB1 frames, optionally requesting them via ABB5.
+        """Subscribe to ABB1 sensor notifications, optionally triggering optical frames via ABB5.
 
-        Use request_optical on devices that emit an optical frame when ABB5
-        notifications are enabled. request_pause is the delay in seconds between requests.
-        A slow consumer receives the newest buffered frames.
+        Incoming BLE notifications are buffered as raw bytes inside a bounded
+        ``asyncio.Queue`` of size ``capacity`` and decoded into :class:`Frame`
+        objects as the caller iterates. When the buffer is full, the oldest
+        unconsumed payload is dropped so a slower consumer always observes the
+        freshest measurements.
+
+        Only one :meth:`frames` subscription and single consumer task may be active
+        per :class:`Mendi` connection at a time. Exiting the ``async with`` block
+        cancels any pending optical trigger cycle and unsubscribes GATT notifications
+        cleanly in reverse order.
+
+        Args:
+            capacity: Maximum number of raw frame payloads buffered in memory before
+                dropping the oldest item. Must be ``>= 1``.
+            request_optical: When ``True``, keeps ``ABB4`` notifications enabled and
+                repeatedly enables ``ABB5`` diagnostics notifications (waiting up to
+                ``3.0`` seconds per cycle for an ``ABB1`` frame before unsubscribing
+                ``ABB5``). Required on V4 firmware/OS combinations (such as Windows)
+                that do not emit optical counts passively.
+            request_pause: Delay in seconds after unsubscribing ``ABB5`` before
+                starting the next optical request cycle. Must be finite and ``> 0``.
+                Ignored when ``request_optical=False``, though still validated.
+
+        Yields:
+            Asynchronous iterator yielding decoded :class:`Frame` instances until
+            the caller breaks out of the loop, the context exits, or the headband
+            disconnects.
+
+        Raises:
+            ValueError: If ``capacity < 1`` or ``request_pause`` is non-positive or
+                not finite.
+            RuntimeError: If another :meth:`frames` subscription is already active
+                on this :class:`Mendi` session.
+            google.protobuf.message.DecodeError: During iteration, if a notification
+                contains invalid Protocol Buffers wire bytes.
+            bleak.exc.BleakError: On GATT subscription failure or background trigger
+                errors while connected.
+
+        Examples:
+            ```python
+            import asyncio
+            from mendi_link import connect
+
+
+            async def sample_three_frames() -> None:
+                async with asyncio.timeout(20):
+                    async with connect() as headband:
+                        async with headband.frames(request_optical=True) as stream:
+                            for _ in range(3):
+                                frame = await anext(stream)
+                                print(frame.ir_left, frame.red_left, frame.ambient_left)
+            ```
         """
         if not isfinite(request_pause) or request_pause <= 0:
             raise ValueError("request_pause must be finite and positive")
@@ -167,7 +303,46 @@ class Mendi:
 
 @asynccontextmanager
 async def connect(device: BLEDevice | str | None = None, *, timeout: float = 10.0) -> AsyncIterator[Mendi]:
-    """Connect to a selected device, or the first matching advertisement."""
+    """Connect to a Mendi V4 headband and yield a managed :class:`Mendi` session.
+
+    When ``device`` is ``None``, scans for the first advertisement matching the V4
+    service UUID or ``"Mendi"`` name prefix before opening the GATT connection.
+    Validates that the connected peripheral exposes :data:`SERVICE` before yielding,
+    and disconnects automatically when exiting the ``async with`` block.
+
+    Args:
+        device: Target peripheral from :func:`discover`, a platform Bluetooth
+            identifier string (MAC address such as ``"AA:BB:CC:DD:EE:FF"`` on
+            Windows/Linux, or a CoreBluetooth UUID string on macOS), or ``None``
+            to connect to the first discovered headband.
+        timeout: Timeout in seconds applied first to automatic discovery (when
+            ``device`` is ``None``) and then to ``BleakClient`` connection setup.
+            Wrap the ``async with`` block in ``asyncio.timeout()`` to bound the
+            combined operation and subsequent reads.
+
+    Yields:
+        Connected :class:`Mendi` session ready for :meth:`Mendi.battery`,
+        :meth:`Mendi.frame`, and :meth:`Mendi.frames` calls.
+
+    Raises:
+        TimeoutError: If ``device`` is ``None`` and no matching advertisement is
+            seen within ``timeout`` seconds, or if GATT connection setup times out.
+        ValueError: If the connected peripheral does not expose the Mendi V4
+            GATT service (:data:`SERVICE`).
+        bleak.exc.BleakError: If the Bluetooth adapter or GATT connection fails.
+
+    Examples:
+        ```python
+        import asyncio
+        from mendi_link import connect
+
+
+        async def check_headband() -> None:
+            async with connect(timeout=10.0) as headband:
+                battery = await headband.battery()
+                print(f"{battery.voltage_mv} mV ({battery.percentage}%)")
+        ```
+    """
     if device is None:
         device = await BleakScanner.find_device_by_filter(_matches, timeout=timeout)
         if device is None:

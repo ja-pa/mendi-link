@@ -21,7 +21,12 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-docs = ["mkdocs>=1.6,<2"]
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.5,<10",
+    "mkdocstrings[python]>=0.26,<2",
+    "ruff>=0.8",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mendi_link"]

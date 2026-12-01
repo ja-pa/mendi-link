@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" role="img" aria-labelledby="bat-title bat-desc">
+  <title id="bat-title">Battery voltage to percentage clamping and linear interpolation curve</title>
+  <desc id="bat-desc">Piecewise-linear plot mapping battery voltage in millivolts to percentage: 0% at or below 3600 mV, 50% at 3850 mV, and 100% at or above 4100 mV, with slope 1% per 5 mV.</desc>
+
+  <rect x="4" y="4" width="752" height="272" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Grid lines -->
+  <line x1="90" y1="52" x2="490" y2="52" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="90" y1="132" x2="490" y2="132" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="290" y1="52" x2="290" y2="212" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="410" y1="52" x2="410" y2="212" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="170" y1="52" x2="170" y2="212" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Axes -->
+  <line x1="90" y1="212" x2="505" y2="212" stroke="#334155" stroke-width="2"/>
+  <line x1="90" y1="212" x2="90" y2="34" stroke="#334155" stroke-width="2"/>
+
+  <!-- Y-axis labels -->
+  <text x="78" y="56" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1e293b">100%</text>
+  <text x="78" y="136" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" fill="#475569">50%</text>
+  <text x="78" y="216" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1e293b">0%</text>
+  <text x="36" y="136" text-anchor="middle" transform="rotate(-90 36 136)" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#334155">Estimated Charge (%)</text>
+
+  <!-- X-axis labels -->
+  <text x="170" y="234" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1e293b">3600 mV</text>
+  <text x="290" y="234" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" fill="#475569">3850 mV</text>
+  <text x="410" y="234" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1e293b">4100 mV</text>
+  <text x="290" y="258" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#334155">Measured Cell Voltage (voltage_mv)</text>
+
+  <!-- Clamped + linear curve -->
+  <polyline points="96,212 170,212 410,52 490,52" fill="none" stroke="#0d9488" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Key vertices -->
+  <circle cx="170" cy="212" r="5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>
+  <circle cx="290" cy="132" r="4.5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>
+  <circle cx="410" cy="52" r="5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>
+
+  <!-- Formula callout box -->
+  <rect x="524" y="42" width="212" height="192" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="540" y="68" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#0f172a">Battery.percentage</text>
+  <line x1="540" y1="78" x2="720" y2="78" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="540" y="100" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="10.5" fill="#0f766e">min(100, max(0,</text>
+  <text x="540" y="116" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="10.5" fill="#0f766e">  (voltage_mv - 3600 + 2) // 5</text>
+  <text x="540" y="132" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="10.5" fill="#0f766e">))</text>
+  <text x="540" y="160" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11" fill="#334155">• <tspan font-weight="600">Slope:</tspan> 5 mV per 1% step</text>
+  <text x="540" y="180" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11" fill="#334155">• <tspan font-weight="600">+2 offset:</tspan> nearest-int round</text>
+  <text x="540" y="200" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11" fill="#334155">• <tspan font-weight="600">0 mV:</tspan> raises <tspan font-family="ui-monospace, monospace" font-size="10.5">ValueError</tspan></text>
+  <text x="540" y="220" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11" fill="#334155">• Flags: <tspan font-family="ui-monospace, monospace" font-size="10.5">charging</tspan>, <tspan font-family="ui-monospace, monospace" font-size="10.5">usb_connected</tspan></text>
+</svg>

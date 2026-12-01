@@ -4,7 +4,10 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'src/mendi_link/**'
+      - 'protocol/**'
       - mkdocs.yml
+      - pyproject.toml
       - scripts/check_docs.py
       - .github/workflows/docs.yml
 permissions:

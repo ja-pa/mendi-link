@@ -1,42 +1,121 @@
 ---
 title: Python API reference
-description: Look up public calls, fields, units, and errors.
-sidebar_position: 7
+description: Complete public API signatures, dataclasses, Frame fields, units, and exception contracts for mendi_link.
+sidebar_position: 9
 ---
 
 # Python API reference
 
-Import these names from `mendi_link`. Connection and subscription lifetimes use asynchronous context managers.
+All public symbols are exported directly from the top-level `mendi_link` package (`src/mendi_link/py.typed` ships PEP 561 inline type annotations and `.pyi` stubs for `mypy` and `pyright`):
 
-| Operation | Return value and behavior |
-| --- | --- |
-| `await discover(timeout=10.0)` | List of Bleak devices advertising the service UUID or a name beginning with Mendi (case-insensitive). An empty list is valid. |
-| `async with connect(device=None, *, timeout=10.0) as headband` | Yields a `Mendi` session. Accepts a discovered device, address string (UUID on macOS), or the first match when omitted. Timeout is in seconds for discovery and is also passed to Bleak. |
-| `await headband.battery()` | A frozen `Battery` record. `Battery.decode(payload)` accepts serialized ADC bytes and raises `ValueError` for absent or zero voltage. |
-| `await headband.frame()` | One decoded `Frame` snapshot from ABB1. |
-| `async with headband.frames(capacity=128, *, request_optical=False, request_pause=2.0) as frames` | Async iterator of decoded frames. Capacity must be positive. When full, the queue drops its oldest pending item. Use one subscription and consumer per connection. |
+```python
+from mendi_link import (
+    Battery,
+    Frame,
+    HemoglobinCalibration,
+    HemoglobinChange,
+    Mendi,
+    connect,
+    discover,
+)
+```
 
-Automatic discovery raises `TimeoutError` if it finds no match. A missing V4 service raises `ValueError`. BLE operations can raise Bleak errors, and malformed protobuf bytes can raise `google.protobuf.message.DecodeError`.
+---
 
-## Battery
+## Public surface at a glance
 
-`voltage_mv` is an integer in millivolts. `charging` and `usb_connected` are separate Boolean status flags. The integer `percentage` property rounds a linear voltage estimate between 3600 mV (0%) and 4100 mV (100%) and clamps it to those limits.
+| Symbol | Kind | Summary |
+| --- | --- | --- |
+| [`discover`](#mendi_link.client.discover) | `async def` | Scan BLE advertisements for Mendi V4 peripherals and return matching `BLEDevice` objects. |
+| [`connect`](#mendi_link.client.connect) | `@asynccontextmanager` | Connect to a headband (or first discovered match), verify the V4 GATT service, and yield [`Mendi`](#mendi_link.client.Mendi). |
+| [`Mendi`](#mendi_link.client.Mendi) | `class` | Active session providing `battery()`, `frame()`, and `frames()` streaming. |
+| [`Battery`](#mendi_link.client.Battery) | `@dataclass(frozen=True)` | Decoded `ABB4` battery voltage (`voltage_mv`), status flags, and linear `percentage` property. |
+| [`Frame`](#frame-protobuf-message) | `google.protobuf.message.Message` | Decoded `ABB1` sensor payload with 6-axis IMU, `temperature_c`, and 3-channel optical counts. |
+| [`HemoglobinCalibration`](#mendi_link.hemoglobin.HemoglobinCalibration) | `@dataclass(frozen=True, kw_only=True)` | Validated extinction coefficients and effective path lengths with `.estimate(...)`. |
+| [`HemoglobinChange`](#mendi_link.hemoglobin.HemoglobinChange) | `@dataclass(frozen=True)` | Baseline-relative `delta_hbo_um` and `delta_hbr_um` in $\mu\text{mol/L}$ ($\mu\text{M}$). |
 
-## Frame
+---
 
-| Field names | Representation |
-| --- | --- |
-| `acc_x`, `acc_y`, `acc_z` | Signed accelerometer counts |
-| `ang_x`, `ang_y`, `ang_z` | Signed angular motion counts |
-| `temperature_c` | Floating-point degrees Celsius |
-| `ir_left`, `red_left`, `ambient_left` | Signed optical counts at the left detector |
-| `ir_right`, `red_right`, `ambient_right` | Corresponding counts at the right detector |
-| `ir_pulse`, `red_pulse`, `ambient_pulse` | Corresponding counts at the pulse detector |
+## Discovery & session management
 
-Omitted scalar fields decode to zero. Field numbers and wire types are defined in the [protobuf schema](source://protocol/mendi_v4.proto).
+::: mendi_link.client.discover
 
-## Hemoglobin
+---
 
-`HemoglobinCalibration(*, ir_hbo, ir_hbr, red_hbo, red_hbr, ir_path_cm, red_path_cm)` takes six keyword-only numbers. Coefficients must be finite and nonnegative. Their matrix must distinguish the two species. Both path lengths must be finite and positive.
+::: mendi_link.client.connect
 
-`calibration.estimate(frame, *, baseline, channel="left")` returns a frozen `HemoglobinChange` with floating-point `delta_hbo_um` and `delta_hbr_um` in µmol/L. Accepted channels are `left`, `right`, and `pulse`. Invalid channels or nonpositive corrected intensities in either frame raise `ValueError`. See [the offline example](tutorials/hemoglobin.md) for a reproducible calculation.
+---
+
+::: mendi_link.client.Mendi
+
+---
+
+## Battery telemetry { #battery }
+
+::: mendi_link.client.Battery
+
+---
+
+## `Frame` (Protobuf message)
+
+`mendi_link.Frame` is generated from [`protocol/mendi_v4.proto`](source://protocol/mendi_v4.proto) (type stubs in [`src/mendi_link/mendi_v4_pb2.pyi`](source://src/mendi_link/mendi_v4_pb2.pyi)). All 16 fields are keyword-constructible in Python (`Frame(ir_left=1200, red_left=1100, ambient_left=100)`) and default to `0` (or `0.0` for `temperature_c`) when omitted on the wire.
+
+| Field # | Attribute | Python type | Proto3 type | Units & description |
+| --- | --- | --- | --- | --- |
+| `1` | `acc_x` | `int` | `int32` | Signed linear accelerometer X-axis raw count. |
+| `2` | `acc_y` | `int` | `int32` | Signed linear accelerometer Y-axis raw count. |
+| `3` | `acc_z` | `int` | `int32` | Signed linear accelerometer Z-axis raw count. |
+| `4` | `ang_x` | `int` | `int32` | Signed angular motion (gyroscope) X-axis raw count. |
+| `5` | `ang_y` | `int` | `int32` | Signed angular motion (gyroscope) Y-axis raw count. |
+| `6` | `ang_z` | `int` | `int32` | Signed angular motion (gyroscope) Z-axis raw count. |
+| `7` | `temperature_c` | `float` | `float` | Onboard sensor temperature in degrees Celsius (°C). |
+| `8` | `ir_left` | `int` | `int32` | Left prefrontal infrared photodiode raw count. |
+| `9` | `red_left` | `int` | `int32` | Left prefrontal red photodiode raw count. |
+| `10` | `ambient_left` | `int` | `int32` | Left prefrontal dark ambient raw count. |
+| `11` | `ir_right` | `int` | `int32` | Right prefrontal infrared photodiode raw count. |
+| `12` | `red_right` | `int` | `int32` | Right prefrontal red photodiode raw count. |
+| `13` | `ambient_right` | `int` | `int32` | Right prefrontal dark ambient raw count. |
+| `14` | `ir_pulse` | `int` | `int32` | Auxiliary pulse channel infrared photodiode raw count. |
+| `15` | `red_pulse` | `int` | `int32` | Auxiliary pulse channel red photodiode raw count. |
+| `16` | `ambient_pulse` | `int` | `int32` | Auxiliary pulse channel dark ambient raw count. |
+
+### Useful `Frame` methods
+
+- **`Frame.FromString(data: bytes) -> Frame`** — Parse raw wire bytes read from `ABB1`. Raises `google.protobuf.message.DecodeError` on truncated or malformed protobuf data.
+- **`frame.SerializeToString() -> bytes`** — Serialize the frame back to compact binary protobuf wire format.
+- **`pickle.dumps(frame)` / `pickle.loads(...)`** — Supported out of the box for multiprocessing queues and offline caches.
+
+---
+
+## Hemoglobin estimation { #hemoglobin }
+
+::: mendi_link.hemoglobin.HemoglobinCalibration
+
+---
+
+::: mendi_link.hemoglobin.HemoglobinChange
+
+---
+
+## GATT UUID constants
+
+`mendi_link.client` also defines the four 128-bit GATT UUID strings used on the wire (see [BLE & Protobuf protocol reference](reference/protocol.md) for wire behavior):
+
+| Constant | UUID string | Role |
+| --- | --- | --- |
+| `mendi_link.client.SERVICE` | `fc3eabb0-c6c4-49e6-922a-6e551c455af5` | Mendi V4 primary BLE GATT service. |
+| `mendi_link.client.FRAME` | `fc3eabb1-c6c4-49e6-922a-6e551c455af5` | `ABB1` sensor `Frame` characteristic. |
+| `mendi_link.client.ADC` | `fc3eabb4-c6c4-49e6-922a-6e551c455af5` | `ABB4` battery `Adc` characteristic. |
+| `mendi_link.client.DIAGNOSTICS` | `fc3eabb5-c6c4-49e6-922a-6e551c455af5` | `ABB5` diagnostics notification trigger. |
+
+---
+
+## Exception reference
+
+| Exception | Raised by | Condition |
+| --- | --- | --- |
+| `TimeoutError` | `connect(device=None)`, `asyncio.timeout(...)` | No matching BLE advertisement found within `timeout`, GATT handshake timed out, or caller deadline expired. |
+| `ValueError` | `connect()`, `Battery.decode()`, `Mendi.battery()`, `Mendi.frames()`, `HemoglobinCalibration`, `estimate()` | Missing V4 GATT service; zero/absent battery voltage; invalid `capacity` or `request_pause`; invalid calibration matrix; non-positive ambient-corrected optical counts. |
+| `RuntimeError` | `Mendi.frames()` | Calling `headband.frames()` while another `frames()` subscription is already active on the same `Mendi` session. |
+| `bleak.exc.BleakError` | `discover()`, `connect()`, `battery()`, `frame()`, `frames()` | Adapter powered off, missing OS Bluetooth permissions, GATT read/notify rejection, or unexpected transport error. |
+| `google.protobuf.message.DecodeError` | `Battery.decode()`, `battery()`, `frame()`, `frames()` | Corrupted or truncated Protocol Buffers payload received on `ABB1` or `ABB4`. |
