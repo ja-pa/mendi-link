@@ -6,8 +6,10 @@ custom GATT service (``fc3eabb0-c6c4-49e6-922a-6e551c455af5``).
 """
 
 import asyncio
+import logging
+import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from math import isfinite
 
@@ -23,6 +25,14 @@ SERVICE = "fc3eabb0-c6c4-49e6-922a-6e551c455af5"
 
 FRAME = "fc3eabb1-c6c4-49e6-922a-6e551c455af5"
 """ABB1 GATT characteristic UUID carrying serialized :class:`Frame` messages (Read, Notify)."""
+
+SENSOR = "fc3eabb2-c6c4-49e6-922a-6e551c455af5"
+CALIBRATION = "fc3eabb6-c6c4-49e6-922a-6e551c455af5"
+
+# Sensor protobuf writes captured during training with the Android app (FW 1.0.1).
+# Field 2 is address 0x1e. Field 3 is fixed32 data, omitted for zero.
+_START_OPTICAL = bytes.fromhex("10 1e 1d 00 01 00 00")
+_STOP_OPTICAL = bytes.fromhex("10 1e")
 
 ADC = "fc3eabb4-c6c4-49e6-922a-6e551c455af5"
 """ABB4 GATT characteristic UUID carrying serialized ``Adc`` battery telemetry (Read, Notify)."""
@@ -157,7 +167,7 @@ class Mendi:
     async def frames(
         self, capacity: int = 128, *, request_optical: bool = False, request_pause: float = 2.0
     ) -> AsyncIterator[AsyncIterator[Frame]]:
-        """Subscribe to ABB1 sensor notifications, optionally triggering optical frames via ABB5.
+        """Subscribe to ABB1 sensor notifications, optionally starting continuous optical sampling.
 
         Incoming BLE notifications are buffered as raw bytes inside a bounded
         ``asyncio.Queue`` of size ``capacity`` and decoded into :class:`Frame`
@@ -167,20 +177,16 @@ class Mendi:
 
         Only one :meth:`frames` subscription and single consumer task may be active
         per :class:`Mendi` connection at a time. Exiting the ``async with`` block
-        cancels any pending optical trigger cycle and unsubscribes GATT notifications
+        stops active optical sampling and unsubscribes GATT notifications
         cleanly in reverse order.
 
         Args:
             capacity: Maximum number of raw frame payloads buffered in memory before
                 dropping the oldest item. Must be ``>= 1``.
-            request_optical: When ``True``, keeps ``ABB4`` notifications enabled and
-                repeatedly enables ``ABB5`` diagnostics notifications (waiting up to
-                ``3.0`` seconds per cycle for an ``ABB1`` frame before unsubscribing
-                ``ABB5``). Required on V4 firmware/OS combinations (such as Windows)
-                that do not emit optical counts passively.
-            request_pause: Delay in seconds after unsubscribing ``ABB5`` before
-                starting the next optical request cycle. Must be finite and ``> 0``.
-                Ignored when ``request_optical=False``, though still validated.
+            request_optical: Start native optical sampling via ABB2 before subscribing
+                to ABB1. Stop sampling when the stream context exits.
+            request_pause: Retained for compatibility. Must be finite and positive.
+                The device determines the continuous sampling rate.
 
         Yields:
             Asynchronous iterator yielding decoded :class:`Frame` instances until
@@ -194,8 +200,7 @@ class Mendi:
                 on this :class:`Mendi` session.
             google.protobuf.message.DecodeError: During iteration, if a notification
                 contains invalid Protocol Buffers wire bytes.
-            bleak.exc.BleakError: On GATT subscription failure or background trigger
-                errors while connected.
+            bleak.exc.BleakError: If a GATT subscription or sensor command fails.
 
         Examples:
             ```python
@@ -218,45 +223,20 @@ class Mendi:
             raise ValueError("capacity must be positive")
         if self._streaming:
             raise RuntimeError("A frame subscription is already active")
-        queue: asyncio.Queue[bytes | Exception | None] = asyncio.Queue(capacity)
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue(capacity)
         closed = asyncio.Event()
-        frame_received = asyncio.Event()
-        request_failed = False
 
-        def enqueue(payload: bytes | Exception | None) -> None:
+        def enqueue(payload: bytes | None) -> None:
             if queue.full():
                 queue.get_nowait()
             queue.put_nowait(payload)
 
         def receive(_sender: BleakGATTCharacteristic, data: bytearray) -> None:
-            if not closed.is_set() and not request_failed:
+            if not closed.is_set():
                 enqueue(bytes(data))
-                frame_received.set()
 
         def ignore_notification(_sender: BleakGATTCharacteristic, _data: bytearray) -> None:
             pass
-
-        async def request_frames() -> None:
-            nonlocal request_failed
-            try:
-                while self._client.is_connected and not closed.is_set():
-                    frame_received.clear()
-                    await self._client.start_notify(DIAGNOSTICS, ignore_notification)
-                    try:
-                        with suppress(TimeoutError):
-                            async with asyncio.timeout(3):
-                                await frame_received.wait()
-                    finally:
-                        if self._client.is_connected:
-                            await self._client.stop_notify(DIAGNOSTICS)
-
-                    with suppress(TimeoutError):
-                        async with asyncio.timeout(request_pause):
-                            await closed.wait()
-            except Exception as exc:
-                if self._client.is_connected:
-                    request_failed = True
-                    enqueue(exc)
 
         async def iterate() -> AsyncIterator[Frame]:
             while self._client.is_connected and not closed.is_set():
@@ -267,38 +247,53 @@ class Mendi:
                     continue
                 if payload is None or closed.is_set() or not self._client.is_connected:
                     return
-                if isinstance(payload, Exception):
-                    raise payload
                 yield Frame.FromString(payload)
+
+        async def unsubscribe(uuid: str) -> None:
+            if self._client.is_connected:
+                await self._client.stop_notify(uuid)
+
+        async def stop_sampling() -> None:
+            if self._client.is_connected:
+                await self._client.write_gatt_char(SENSOR, _STOP_OPTICAL, response=True)
 
         self._streaming = True
         try:
-            await self._client.start_notify(FRAME, receive)
-            adc_subscribed = False
-            requester = None
-            try:
+            async with AsyncExitStack() as cleanup:
                 if request_optical:
-                    await self._client.start_notify(ADC, ignore_notification)
-                    adc_subscribed = True
-                    requester = asyncio.create_task(request_frames())
-                yield iterate()
-            finally:
-                closed.set()
-                frame_received.set()
-                enqueue(None)
-                try:
-                    if requester is not None:
-                        await requester
-                finally:
+                    if sys.platform == "win32":
+                        from winrt.windows.devices.bluetooth import BluetoothLEPreferredConnectionParameters
+
+                        try:
+                            characteristic = self._client.services.get_characteristic(FRAME)
+                            device = characteristic.obj.service.device
+                            preference = device.request_preferred_connection_parameters(
+                                BluetoothLEPreferredConnectionParameters.throughput_optimized
+                            )
+                        except (AttributeError, OSError) as exc:
+                            # Older Windows versions can still stream with the default parameters.
+                            logging.getLogger(__name__).debug("BLE throughput preference unavailable: %s", exc)
+                        else:
+                            cleanup.callback(preference.close)
+                    for uuid in (CALIBRATION, ADC):
+                        await self._client.start_notify(uuid, ignore_notification)
+                        cleanup.push_async_callback(unsubscribe, uuid)
+                # Register the stop before sending start: the device may have applied
+                # the write even if the host times out waiting for its response.
+                async with AsyncExitStack() as sensor_cleanup:
+                    if request_optical:
+                        sensor_cleanup.push_async_callback(stop_sampling)
+                        await self._client.write_gatt_char(SENSOR, _START_OPTICAL, response=True)
+                    await self._client.start_notify(FRAME, receive)
+                    cleanup.push_async_callback(unsubscribe, FRAME)
                     try:
-                        if adc_subscribed and self._client.is_connected:
-                            await self._client.stop_notify(ADC)
+                        yield iterate()
                     finally:
-                        if self._client.is_connected:
-                            await self._client.stop_notify(FRAME)
+                        closed.set()
+                        enqueue(None)
         finally:
-            closed.set()
             self._streaming = False
+
 
 
 @asynccontextmanager

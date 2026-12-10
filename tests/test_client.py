@@ -1,11 +1,12 @@
 import asyncio
 import pickle
+import sys
 import unittest
 from unittest.mock import AsyncMock, Mock
 
 from google.protobuf.message import DecodeError
 from mendi_link import Battery, Frame, Mendi
-from mendi_link.client import ADC, DIAGNOSTICS, FRAME
+from mendi_link.client import ADC, CALIBRATION, FRAME, SENSOR
 
 
 class WireTests(unittest.TestCase):
@@ -35,27 +36,28 @@ class WireTests(unittest.TestCase):
 
 
 class StreamTests(unittest.IsolatedAsyncioTestCase):
-    async def test_optical_requests_repeat_and_cleanup(self):
-        client = Mock(is_connected=True, start_notify=AsyncMock(), stop_notify=AsyncMock())
-        notifications = {}
-        request_count = 0
+    async def test_native_stream_matches_android_capture(self):
+        client = Mock(is_connected=True, start_notify=AsyncMock(), stop_notify=AsyncMock(),
+                      write_gatt_char=AsyncMock())
+        async with Mendi(client).frames(request_optical=True) as frames:
+            calls = client.start_notify.await_args_list
+            self.assertEqual([call.args[0] for call in calls], [CALIBRATION, ADC, FRAME])
+            client.write_gatt_char.assert_awaited_once_with(SENSOR, bytes.fromhex("101e1d00010000"), response=True)
+            receive = calls[-1].args[1]
+            for value in (1, 2):
+                receive(None, Frame(ir_left=value).SerializeToString())
+                self.assertEqual((await anext(frames)).ir_left, value)
+        self.assertEqual(client.write_gatt_char.await_count, 2)
+        client.write_gatt_char.assert_awaited_with(SENSOR, bytes.fromhex("101e"), response=True)
+        if sys.platform == "win32":
+            from winrt.windows.devices.bluetooth import BluetoothLEPreferredConnectionParameters
 
-        async def subscribe(characteristic, callback):
-            nonlocal request_count
-            self.assertNotIn(characteristic, notifications)
-            notifications[characteristic] = callback
-            if characteristic == DIAGNOSTICS:
-                self.assertIn(ADC, notifications)
-                request_count += 1
-                payload = Frame(ir_left=request_count).SerializeToString()
-                notifications[FRAME](None, bytearray(payload))
-
-        client.start_notify.side_effect = subscribe
-        client.stop_notify.side_effect = notifications.pop
-        async with asyncio.timeout(1), Mendi(client).frames(request_optical=True, request_pause=0.01) as frames:
-            self.assertEqual((await anext(frames)).ir_left, 1)
-            self.assertEqual((await anext(frames)).ir_left, 2)
-        self.assertEqual(notifications, {})
+            native = client.services.get_characteristic.return_value.obj.service.device
+            native.request_preferred_connection_parameters.assert_called_once()
+            profile = native.request_preferred_connection_parameters.call_args.args[0]
+            expected = BluetoothLEPreferredConnectionParameters.throughput_optimized
+            self.assertEqual(profile.max_connection_interval, expected.max_connection_interval)
+            native.request_preferred_connection_parameters.return_value.close.assert_called_once_with()
 
     async def test_invalid_request_pause(self):
         for pause in (0, -1, float("inf"), float("nan")):
@@ -63,16 +65,14 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                 async with Mendi(Mock()).frames(request_optical=True, request_pause=pause):
                     pass
 
-    async def test_optical_request_error_reaches_consumer(self):
-        client = Mock(
-            is_connected=True,
-            start_notify=AsyncMock(side_effect=[None, None, OSError("ABB5 unavailable")]),
-            stop_notify=AsyncMock(),
-        )
-        async with asyncio.timeout(2), Mendi(client).frames(request_optical=True) as frames:
-            with self.assertRaisesRegex(OSError, "ABB5 unavailable"):
-                await anext(frames)
-        self.assertEqual([item.args[0] for item in client.stop_notify.await_args_list], [ADC, FRAME])
+    async def test_frame_subscription_failure_stops_sampling(self):
+        client = Mock(is_connected=True, write_gatt_char=AsyncMock(), stop_notify=AsyncMock(),
+                      start_notify=AsyncMock(side_effect=[None, None, OSError("ABB1 unavailable")]))
+        with self.assertRaisesRegex(OSError, "ABB1 unavailable"):
+            async with Mendi(client).frames(request_optical=True):
+                self.fail("Frame subscription should have failed")
+        client.write_gatt_char.assert_awaited_with(SENSOR, bytes.fromhex("101e"), response=True)
+        self.assertEqual([call.args[0] for call in client.stop_notify.await_args_list], [ADC, CALIBRATION])
 
     async def test_exit_wakes_pending_reader(self):
         client = Mock(is_connected=True, start_notify=AsyncMock(), stop_notify=AsyncMock())

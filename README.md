@@ -9,7 +9,7 @@ Unofficial, fully typed asynchronous Python client and fNIRS toolkit for **Mendi
 ## Highlights
 
 - **Pure `asyncio` context managers** — Deterministic BLE connection and GATT notification teardown via [Bleak](https://bleak.readthedocs.io/).
-- **Active & passive optical capture** — Built-in `request_optical=True` trigger loop (`ABB4` + `ABB5` → `ABB1`) for V4 firmware/OS setups (including Windows) that do not stream optical frames passively, backed by a bounded drop-oldest ring buffer.
+- **Active & passive optical capture** — Built-in `request_optical=True` native stream (`ABB2` start/stop, `ABB1` frames) for V4 firmware/OS setups (including Windows) that do not stream optical frames passively, backed by a bounded drop-oldest ring buffer.
 - **Typed Protocol Buffers models** — Pre-generated `Frame` and `Battery` types with PEP 561 `py.typed` annotations and `.pyi` stubs (no `protoc` needed at install time).
 - **Modified Beer–Lambert solver** — Validated dual-wavelength $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ concentration-change estimator (`HemoglobinCalibration`) with per-frame ambient light subtraction across `left`, `right`, and `pulse` channels.
 
@@ -64,7 +64,9 @@ asyncio.run(main())
 
 ### 2. Stream live optical frames
 
-On Mendi V4 units that require a diagnostics trigger (such as on Windows), pass `request_optical=True` to toggle `ABB5` notifications automatically while streaming `ABB1` measurements (use `headband.frames()` for passive continuous streams):
+Pass `request_optical=True` to start native optical sampling with the sequence captured from the Android app on V4 firmware 1.0.1. Exiting the context stops sampling. Use `headband.frames()` for passive subscriptions.
+
+On Windows, active sampling requests the WinRT throughput-optimized Bluetooth connection profile for the duration of the stream. Windows releases the preference when the stream closes. Actual delivery depends on the adapter and the connection.
 
 ```python
 import asyncio
@@ -74,7 +76,7 @@ from mendi_link import connect
 async def stream_optical() -> None:
     async with connect() as headband:
         async with asyncio.timeout(20):
-            async with headband.frames(request_optical=True, request_pause=1.0) as frames:
+            async with headband.frames(request_optical=True) as frames:
                 for _ in range(3):
                     frame = await anext(frames)
                     print(frame.ir_left, frame.red_left, frame.ambient_left)
