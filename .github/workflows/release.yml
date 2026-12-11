@@ -66,6 +66,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: releases
       - uses: actions/download-artifact@v8
         with:
           name: distributions
@@ -80,6 +84,10 @@ jobs:
             exit 0
           fi
           flags=()
+          notes="releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then
+            flags+=(--notes-file "$notes")
+          fi
           if [[ "$GITHUB_REF_NAME" == "v0.1.0" ]]; then
             flags+=(--prerelease)
           fi

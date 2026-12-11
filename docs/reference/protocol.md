@@ -30,9 +30,11 @@ All characteristics reside under the vendor-specific 128-bit base UUID `fc3eXXXX
 | Short ID | Full 128-bit UUID | GATT Ops | Wire Payload | Behavior in `mendi-link` |
 | --- | --- | --- | --- | --- |
 | **`ABB0`** | `fc3eabb0-c6c4-49e6-922a-6e551c455af5` | Primary Service | — | Verified during `connect()`. |
-| **`ABB1`** | `fc3eabb1-c6c4-49e6-922a-6e551c455af5` | Read, Notify | `mendi_link.v4.Frame` | Read once by `headband.frame()`; subscribed by `headband.frames()`. |
+| **`ABB1`** | `fc3eabb1-c6c4-49e6-922a-6e551c455af5` | Read, Notify | `mendi_link.v4.Frame` | Read once by `headband.frame()`; subscribed by `frames()` and `timed_frames()`. |
+| **`ABB2`** | `fc3eabb2-c6c4-49e6-922a-6e551c455af5` | Write with response | Sensor command | Start and stop continuous sampling. |
 | **`ABB4`** | `fc3eabb4-c6c4-49e6-922a-6e551c455af5` | Read, Notify | `mendi_link.v4.Adc` | Read by `headband.battery()`; also kept subscribed during `frames(request_optical=True)`. |
-| **`ABB5`** | `fc3eabb5-c6c4-49e6-922a-6e551c455af5` | Notify | Diagnostics (ignored) | Cycled (`start_notify` → wait for `ABB1` → `stop_notify`) when `request_optical=True` to trigger optical sampling. |
+| **`ABB5`** | `fc3eabb5-c6c4-49e6-922a-6e551c455af5` | Notify | Diagnostics | Used only by the comparison tool [probe_optical.py](source://scripts/probe_optical.py). |
+| **`ABB6`** | `fc3eabb6-c6c4-49e6-922a-6e551c455af5` | Notify | Calibration | Subscribe before `ABB4` for active capture. Notification contents are ignored. |
 
 ---
 
@@ -105,12 +107,22 @@ $$\text{percentage} = \min\!\left(100,\; \max\!\left(0,\; \left\lfloor \frac{\te
 
 ---
 
-## 5. Streaming & trigger timing parameters
+## 5. Continuous optical capture
 
-| Parameter / Constant | Value | Location & role |
+Both streaming methods default to passive `ABB1` notifications. With `request_optical=True` the client follows the Android training sequence observed on V4 firmware 1.0.1.
+
+1. On Windows, request a throughput-optimized connection when available.
+2. Subscribe to `ABB6` and then `ABB4`. Ignore their notification payloads.
+3. Write `10 1e 1d 00 01 00 00` to `ABB2` with response, then subscribe to `ABB1`.
+4. On exit while connected, write `10 1e` to `ABB2` with response and unsubscribe from `ABB1`, `ABB4` and `ABB6` in that order. Release the Windows preference if acquired.
+
+The sensor writes encode address `0x1e` in field 2. Start carries fixed32 field 3 with value `0x100`. Stop omits the zero-valued field. No command is sent per sample.
+
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| Default `connect(timeout=...)` | `10.0 s` | Scan timeout (when `device=None`) and `BleakClient` connection timeout. |
-| Default `frames(capacity=...)` | `128` | Bounded `asyncio.Queue` size (drops oldest raw payload when full). |
-| `ABB5` per-request wait limit | `3.0 s` | Maximum wait in `request_frames()` for an `ABB1` notification before calling `stop_notify(ABB5)`. |
-| Default `frames(request_pause=...)` | `2.0 s` | Pause after `stop_notify(ABB5)` before starting the next optical trigger cycle. |
-| Consumer poll interval | `1.0 s` | Internal timeout on `queue.get()` in `iterate()` used to re-check `client.is_connected` and `closed`. |
+| `connect(timeout=...)` | 10 s | Discovery and connection timeout. |
+| `capacity` | 128 | Pending frames per subscription. Overflow evicts the oldest item. |
+| `request_pause` | 2.0 | Compatibility argument only. Must be positive and finite. |
+| Queue wait timeout | 1 s | Recheck connection state when idle. Use `asyncio.timeout` for an application deadline. |
+
+`TimedFrame` adds [host receipt metadata](../optical-data.md#measure-delivery-and-queue-losses) in Python. Serializing the protobuf `Frame` alone omits these fields.

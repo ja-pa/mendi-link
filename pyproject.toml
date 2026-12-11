@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mendi-link"
-version = "0.1.6.dev0"
+version = "0.1.6"
 description = "Asynchronous Bluetooth LE access to Mendi V4 headbands"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -32,4 +32,4 @@ docs = [
 packages = ["src/mendi_link"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "protocol", "docs", "scripts/check_docs.py", "mkdocs.yml", "LICENSE", "LICENSES", "README.md", "pyproject.toml"]
+include = ["src", "tests", "protocol", "docs", "scripts/check_docs.py", "scripts/probe_optical.py", "releases", "mkdocs.yml", "LICENSE", "LICENSES", "README.md", "pyproject.toml"]

@@ -84,7 +84,7 @@ Each row is flushed immediately (`flush=True`), so you can also pipe output live
 | `--calibration PATH` | — | Path to TOML file containing `[calibration]` (mutually exclusive with `--demo`). |
 | `--channel {left,right,pulse}` | `left` | Optical detector channel to evaluate. Match this to your path-length calibration. |
 | `--samples N` | `5` | Number of post-baseline CSV rows to emit (`N >= 1`). Total usable frames read = `N + 1`. |
-| `--passive` | `False` | Use passive `ABB1` notifications (`request_optical=False`) instead of `ABB5` polling. |
+| `--passive` | `False` | Use passive `ABB1` notifications (`request_optical=False`) without starting continuous sampling via `ABB2`. |
 
 ### Built-in safety timeouts & exit codes
 

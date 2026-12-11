@@ -1,6 +1,6 @@
 ---
 title: How a measurement is formed
-description: Understand BLE GATT optical trigger mechanics, ambient dark subtraction, and the Modified Beer-Lambert Law.
+description: Understand BLE GATT continuous optical streaming, ambient dark subtraction, and the Modified Beer-Lambert Law.
 sidebar_position: 11
 ---
 
@@ -8,39 +8,32 @@ sidebar_position: 11
 
 Converting a Bluetooth Low Energy notification from a Mendi V4 headband into a concentration change in micromoles per litre ($\mu\text{mol/L}$) involves two distinct stages:
 
-1. **Acquisition:** Triggering and receiving raw photodiode counts over GATT characteristics `ABB1`, `ABB4`, and `ABB5`.
+1. **Acquisition:** Starting the optical sensor over `ABB2` and receiving photodiode counts on `ABB1`.
 2. **Spectroscopy:** Removing ambient background light and inverting the dual-wavelength **Modified Beer–Lambert Law (MBLL)** relative to a stable resting baseline.
 
 ---
 
 ## 1. Where the optical counts come from
 
-The headband exposes sensor frames on GATT characteristic `ABB1` and battery telemetry on `ABB4`. On Mendi V4 units tested on Windows, subscribing passively to `ABB1` alone does not always start the optical LED sampling cycle; however, enabling notifications on the diagnostics characteristic (`ABB5`) while `ABB4` is subscribed reliably prompts the firmware to emit an optical measurement frame on `ABB1`.
-
-When you call `headband.frames(request_optical=True, request_pause=2.0)`, `mendi-link` automates that exact handshake in a background task:
+The V4 can report motion and temperature while the optical sensor is idle. Active capture follows the sequence observed with the Android app on firmware 1.0.1.
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant Client as mendi-link (BleakClient)
-    participant V4 as Mendi V4 Firmware
-
-    Client->>V4: start_notify(ABB1, receive)
-    Client->>V4: start_notify(ABB4, ignore_notification)
-
-    loop Each optical request cycle
-        Client->>V4: start_notify(ABB5, ignore_notification)
-        Note over V4: Fires IR LED, Red LED, and dark window
-        V4-->>Client: ABB1 Notify (serialized Frame bytes)
-        Client->>V4: stop_notify(ABB5)
-        Note over Client: Wait request_pause seconds (default 2.0 s)
+    participant Client as mendi-link
+    participant V4 as Mendi V4
+    Client->>V4: Subscribe to ABB6, then ABB4
+    Client->>V4: Write start to ABB2 with response
+    Client->>V4: Subscribe to ABB1
+    loop While streaming
+        V4-->>Client: ABB1 sensor frame
     end
-
-    Client->>V4: stop_notify(ABB4)
-    Client->>V4: stop_notify(ABB1)
+    Client->>V4: Write stop to ABB2 if connected
+    Client->>V4: Unsubscribe ABB1, ABB4, ABB6
 ```
 
-If an `ABB1` frame does not arrive within **3.0 seconds** of enabling `ABB5`, `mendi-link` still unsubscribes from `ABB5` inside a `finally` block, waits `request_pause` seconds, and tries again. Because BLE connection intervals and firmware scheduling vary slightly from cycle to cycle, treat frame arrival times as quasi-periodic rather than locked to a fixed crystal sample rate.
+The firmware controls sampling. Bluetooth scheduling and host load affect delivery. A callback timestamp describes when the host received a notification, so several closely spaced callbacks can represent a burst. Keep the [timing metadata](../optical-data.md#measure-delivery-and-queue-losses) and inspect changes in the optical values before interpreting a frame rate as an optical sample rate.
+
+The client ignores the `ABB6` and `ABB4` notification payloads during setup and streaming. You still need wavelength-specific coefficients and effective optical path lengths to estimate concentration changes.
 
 ---
 

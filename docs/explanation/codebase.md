@@ -15,7 +15,7 @@ sidebar_position: 12
 | Path | Responsibility |
 | --- | --- |
 | [`src/mendi_link/__init__.py`](source://src/mendi_link/__init__.py) | Public package exports (`__all__`). |
-| [`src/mendi_link/client.py`](source://src/mendi_link/client.py) | BLE scanning (`discover`), session lifecycle (`connect`, `Mendi`), `Battery` decoding, and bounded `frames()` streaming. |
+| [`src/mendi_link/client.py`](source://src/mendi_link/client.py) | BLE scanning (`discover`), session lifecycle (`connect`, `Mendi`), `Battery` decoding, and bounded `frames()` and `timed_frames()` streams. |
 | [`src/mendi_link/hemoglobin.py`](source://src/mendi_link/hemoglobin.py) | Immutable `HemoglobinCalibration` and `HemoglobinChange` dataclasses implementing Modified Beer–Lambert estimation. |
 | [`protocol/mendi_v4.proto`](source://protocol/mendi_v4.proto) | Canonical Protocol Buffers v3 schema (`Frame` and `Adc`), compiled into `mendi_v4_pb2.py` and `mendi_v4_pb2.pyi`. |
 | [`docs/examples/stream_hemoglobin.py`](source://docs/examples/stream_hemoglobin.py) | Standalone CLI reference tool supporting `--demo` and live TOML-calibrated CSV streaming. |
@@ -27,46 +27,20 @@ sidebar_position: 12
 
 ## Follow a frame across three boundaries
 
-Every sensor reading crosses three clean architectural boundaries on its way from Bluetooth hardware to a $\Delta\text{HbO}_2$ / $\Delta\text{HbR}$ row. Because the layers share no hidden mutable state, you can test or replace any layer independently.
-
 ```mermaid
-flowchart TD
-    subgraph B1["Boundary 1 · BLE Transport (client.py)"]
-        CB["Bleak GATT Callback<br/>receive(_sender, bytearray)"]
-        Q["Bounded asyncio.Queue(capacity=128)<br/>bytes | Exception | None<br/>(drop-oldest when full)"]
-        REQ["Optional Background Task<br/>request_frames() toggles ABB5"]
-        CB -- "enqueue(bytes)" --> Q
-        REQ -. "enqueue(exc) on GATT error" .-> Q
-    end
-
-    subgraph B2["Boundary 2 · Wire Schema (mendi_v4_pb2.py)"]
-        IT["iterate() Async Generator<br/>1 s poll + connection check"]
-        PB["Frame.FromString(payload)<br/>Typed 16-field Protobuf Message"]
-        Q --> IT --> PB
-    end
-
-    subgraph B3["Boundary 3 · Pure Domain Logic (hemoglobin.py & caller)"]
-        APP["Caller / stream_hemoglobin.py<br/>Owns baseline & channel choice"]
-        EST["HemoglobinCalibration.estimate()<br/>Stateless math → HemoglobinChange"]
-        PB --> APP --> EST
-    end
+flowchart LR
+    BLE["ABB1 callback"] --> Q["Bounded queue<br/>receipt time, sequence, bytes"]
+    Q --> D["Decode Frame"]
+    D --> T["timed_frames() · TimedFrame"]
+    T --> F["frames() · Frame only"]
+    F --> H["estimate() with baseline"]
 ```
 
 ### 1. Bluetooth callback to bounded queue (`client.py`)
 
-In [`Mendi.frames()`](source://src/mendi_link/client.py#Mendi.frames), Bleak invokes `receive()` whenever an `ABB1` notification arrives:
+[`Mendi.timed_frames()`](source://src/mendi_link/client.py#Mendi.timed_frames) owns the BLE subscription. Each callback reads `perf_counter_ns()`, assigns a one-based sequence number and copies the payload into the queue. A full queue evicts the oldest entry and increments the drop counter. The consumer decodes the bytes and attaches the current drop count. `frames()` uses the same iterator and yields only the decoded message.
 
-- **Lazy decoding on the consumer side:** `receive()` copies `bytes(data)` into `queue` without running protobuf parsing inside the BLE callback, keeping callback latency minimal.
-- **Drop-oldest ring buffer:** If `queue.full()` is true, `enqueue()` evicts one item via `queue.get_nowait()` before inserting the newest payload. A slow UI or logger therefore drops stale history rather than stalling BLE dispatch or growing memory without bound.
-- **Unified wakeup channel (`bytes | Exception | None`):** The queue carries three union types:
-    - `bytes`: A raw `ABB1` payload to decode and `yield`.
-    - `Exception`: Any GATT error raised inside the background `request_frames()` task while still connected, re-raised directly at the `async for` consumer!
-    - `None`: A shutdown sentinel pushed on context exit so a consumer blocked in `await queue.get()` wakes immediately instead of waiting for the 1-second poll timeout.
-- **Strict reverse-order teardown:** Nested `try ... finally` blocks guarantee that on break, exception, or cancellation:
-    1. `closed` and `frame_received` events are set and `None` is enqueued.
-    2. `requester` (`ABB5` loop, which itself unsubscribes `ABB5` in its inner `finally`) is awaited to completion.
-    3. `ABB4` notifications are stopped (if subscribed).
-    4. `ABB1` notifications are stopped, and `self._streaming` resets to `False`.
+Active capture registers cleanup before sending the start command because a write can take effect even if its response times out. On exit, the client marks the stream closed and wakes a waiting consumer with a `None` sentinel if the queue is empty. While connected it requests sensor stop before removing notifications in reverse order. Finally it releases any Windows throughput preference and clears the subscription guard.
 
 ### 2. Wire bytes to typed `Frame` (`mendi_v4.proto`)
 

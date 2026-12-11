@@ -24,7 +24,14 @@ from .mendi_v4_pb2 import Adc, Frame
 
 @dataclass(frozen=True, slots=True)
 class TimedFrame:
-    """Host receipt time and one-based sequence within a single subscription."""
+    """One decoded notification with host-side metadata.
+
+    Attributes:
+        frame: Decoded ABB1 sensor message.
+        received_ns: Host perf_counter_ns() at callback entry.
+        sequence_number: One-based callback count for this subscription.
+        queue_dropped_total: Cumulative host queue evictions at dequeue time.
+    """
 
     frame: Frame
     received_ns: int
@@ -49,7 +56,7 @@ ADC = "fc3eabb4-c6c4-49e6-922a-6e551c455af5"
 """ABB4 GATT characteristic UUID carrying serialized ``Adc`` battery telemetry (Read, Notify)."""
 
 DIAGNOSTICS = "fc3eabb5-c6c4-49e6-922a-6e551c455af5"
-"""ABB5 GATT characteristic UUID for diagnostics notifications used to trigger optical frames."""
+"""ABB5 GATT characteristic UUID for diagnostics notifications used by the comparison tool."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,7 +193,7 @@ class Mendi:
         unconsumed payload is dropped so a slower consumer always observes the
         freshest measurements.
 
-        Only one :meth:`frames` subscription and single consumer task may be active
+        Only one subscription (frames or timed_frames) and single consumer task may be active
         per :class:`Mendi` connection at a time. Exiting the ``async with`` block
         stops active optical sampling and unsubscribes GATT notifications
         cleanly in reverse order.
@@ -207,7 +214,7 @@ class Mendi:
         Raises:
             ValueError: If ``capacity < 1`` or ``request_pause`` is non-positive or
                 not finite.
-            RuntimeError: If another :meth:`frames` subscription is already active
+            RuntimeError: If another frame subscription is already active
                 on this :class:`Mendi` session.
             google.protobuf.message.DecodeError: During iteration, if a notification
                 contains invalid Protocol Buffers wire bytes.
@@ -240,7 +247,12 @@ class Mendi:
     async def timed_frames(
         self, capacity: int = 128, *, request_optical: bool = False, request_pause: float = 2.0
     ) -> AsyncIterator[AsyncIterator[TimedFrame]]:
-        """Like frames(), with perf_counter_ns callback times and host queue loss counts."""
+        """Stream TimedFrame objects with the same options and errors as frames().
+
+        Use request_optical=True for continuous sampling. The sequence and drop
+        counters reset with each subscription. The receipt clock is monotonic
+        and independent of the headband clock.
+        """
         if not isfinite(request_pause) or request_pause <= 0:
             raise ValueError("request_pause must be finite and positive")
         if capacity < 1:

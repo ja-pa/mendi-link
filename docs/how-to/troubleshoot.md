@@ -101,4 +101,8 @@ Match the exception message to its root cause:
 
 - **Stream hangs indefinitely without yielding:** A connected peripheral is allowed by BLE GATT to remain silent without disconnecting. Always wrap streaming loops or individual `await anext(stream)` reads inside `asyncio.timeout(...)`.
 - **Stream loop exits before reaching your target sample count:** Disconnecting the headband ends async iteration cleanly (`StopAsyncIteration`) rather than raising an exception. Always verify your collected sample count after exiting `async for frame in stream:`.
-- **`RuntimeError: A frame subscription is already active`:** `Mendi.frames()` enforces a single active subscription per connection so two loops never fight over `ABB5` notifications. Fan out decoded `Frame` objects in Python from a single `async for` loop if multiple consumers need the stream.
+- **`RuntimeError: A frame subscription is already active`:** `frames()` and `timed_frames()` share one active subscription per connection. Fan out decoded `Frame` objects in Python from a single `async for` loop if multiple consumers need the stream.
+
+## 6. The rate varies or frames go missing
+
+Check `queue_dropped_total` on [timed frames](../optical-data.md#measure-delivery-and-queue-losses). If it rises, disable plotting and disk writes temporarily and compare again. If it stays at zero, compare receipt intervals and changes in optical counts over a longer window. Windows requests a throughput preference when available, but adapter scheduling and radio conditions still affect delivery. Changing `request_pause` has no effect.

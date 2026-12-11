@@ -10,13 +10,14 @@ Unofficial, fully typed asynchronous Python client and fNIRS toolkit for **Mendi
 
 - **Pure `asyncio` context managers** — Deterministic BLE connection and GATT notification teardown via [Bleak](https://bleak.readthedocs.io/).
 - **Active & passive optical capture** — Built-in `request_optical=True` native stream (`ABB2` start/stop, `ABB1` frames) for V4 firmware/OS setups (including Windows) that do not stream optical frames passively, backed by a bounded drop-oldest ring buffer.
+- **Recording metadata** — `timed_frames()` pairs each frame with its host receipt time, sequence number and cumulative queue losses.
 - **Typed Protocol Buffers models** — Pre-generated `Frame` and `Battery` types with PEP 561 `py.typed` annotations and `.pyi` stubs (no `protoc` needed at install time).
 - **Modified Beer–Lambert solver** — Validated dual-wavelength $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ concentration-change estimator (`HemoglobinCalibration`) with per-frame ambient light subtraction across `left`, `right`, and `pulse` channels.
 
 ```mermaid
 flowchart LR
-    HW["Mendi V4 Headband<br/>Optical · 6-Axis IMU · Temp · Battery"] <-->|"BLE GATT<br/>ABB1 · ABB4 · ABB5"| CLIENT["mendi_link.connect()<br/>Async Mendi Session"]
-    CLIENT --> MODELS["Frame & Battery<br/>Typed Protobuf Models"]
+    HW["Mendi V4 Headband<br/>Optical · 6-Axis IMU · Temp · Battery"] <-->|"BLE GATT<br/>ABB2 control · ABB1 frames<br/>ABB6 · ABB4 notifications"| CLIENT["mendi_link.connect()<br/>Async Mendi Session"]
+    CLIENT --> MODELS["Frame · TimedFrame · Battery"]
     MODELS --> MBLL["HemoglobinCalibration.estimate()<br/>ΔHbO & ΔHbR (µmol/L)"]
 ```
 
@@ -35,7 +36,7 @@ python -m pip install .
 Or install a prebuilt `.whl` from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases):
 
 ```sh
-python -m pip install mendi_link-0.1.5-py3-none-any.whl
+python -m pip install mendi_link-0.1.6-py3-none-any.whl
 ```
 
 ---
@@ -85,7 +86,36 @@ async def stream_optical() -> None:
 asyncio.run(stream_optical())
 ```
 
-### 3. Estimate $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ changes
+### 3. Measure delivery and detect queue losses
+
+For recordings, use `timed_frames()` in place of `frames()`. Keep the metadata alongside the sensor values, especially when writing to disk or plotting in real time.
+
+```python
+import asyncio
+from mendi_link import connect
+
+
+async def record() -> None:
+    async with connect() as headband:
+        async with asyncio.timeout(15):
+            async with headband.timed_frames(request_optical=True) as stream:
+                first = await anext(stream)
+                for _ in range(100):
+                    last = await anext(stream)
+                elapsed = (last.received_ns - first.received_ns) / 1e9
+                if elapsed > 0:
+                    print(f"{100 / elapsed:.2f} delivered frames/s")
+                print(f"Host queue drops: {last.queue_dropped_total}")
+
+
+asyncio.run(record())
+```
+
+`received_ns` timestamps the host callback. Bluetooth can deliver frames in bursts, and a delivered frame can contain idle or repeated optical counts. For a recording example that preserves timing and sequence numbers, see [Record and replay](docs/how-to/custom-pipeline.md#4-record-and-replay-raw-protobuf-frames).
+
+**Upgrading from 0.1.5** — Keep `request_optical=True` and remove `request_pause` from calls. The device now streams continuously. The old argument still accepts finite positive values but has no effect on cadence. Throttle display updates separately and check [capture timing](docs/optical-data.md#measure-delivery-and-queue-losses) before choosing a sample count for a baseline.
+
+### 4. Estimate $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ changes
 
 `HemoglobinCalibration.estimate()` applies the [Modified Beer–Lambert Law](https://doi.org/10.1088/0031-9155/33/12/008) to `"left"`, `"right"`, or `"pulse"`. It subtracts `ambient_<channel>` from `ir_<channel>` and `red_<channel>`, computes $\Delta\text{OD}_\lambda = \log_{10}(I_{0,\lambda} / I_\lambda)$ at both wavelengths, and returns `delta_hbo_um` and `delta_hbr_um` in micromoles per litre ($\mu\text{M}$) relative to `baseline`:
 
@@ -123,6 +153,7 @@ python docs/examples/stream_hemoglobin.py --calibration calibration.toml --chann
 | `await headband.battery()` | Reads `ABB4` into `Battery(voltage_mv, charging, usb_connected)` with linear `percentage` (`3600 mV` → `0%`, `4100 mV` → `100%`). |
 | `await headband.frame()` | Reads a single `Frame` snapshot from `ABB1` (`acc_x/y/z`, `ang_x/y/z`, `temperature_c`, `ir_*`, `red_*`, `ambient_*`). |
 | `async with headband.frames(capacity=128, *, request_optical=False, request_pause=2.0) as frames` | Streams `ABB1` notifications through a bounded drop-oldest queue. Supports one active subscription per session. |
+| `async with headband.timed_frames(request_optical=True) as stream` | Same options as `frames()`. Yields `TimedFrame(frame, received_ns, sequence_number, queue_dropped_total)`. Both methods share one subscription slot. |
 | `calibration.estimate(frame, *, baseline, channel="left")` | Computes `HemoglobinChange(delta_hbo_um, delta_hbr_um)` in $\mu\text{mol/L}$. Raises `ValueError` on non-positive ambient-corrected counts. |
 
 ---

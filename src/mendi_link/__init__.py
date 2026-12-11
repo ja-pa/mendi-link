@@ -8,6 +8,7 @@ Public exports:
     - :func:`discover`: Scan for nearby Mendi V4 advertisements.
     - :func:`connect`: Open an async context-managed :class:`Mendi` BLE session.
     - :class:`Mendi`: Read battery status, snapshots, or live frame streams.
+    - :class:`TimedFrame`: Frame with host receipt time, sequence and queue losses.
     - :class:`Battery`: Decoded battery voltage, charge flags, and percentage.
     - :class:`Frame`: Generated Protocol Buffers message carrying IMU,
       temperature, and three-channel optical counts.

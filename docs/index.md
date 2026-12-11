@@ -28,20 +28,22 @@ flowchart LR
     subgraph BLE["BLE GATT (fc3eabb0-…)"]
         ABB1["ABB1 · Frame<br/>Read / Notify"]
         ABB4["ABB4 · Adc<br/>Read / Notify"]
-        ABB5["ABB5 · Diagnostics<br/>Notify Trigger"]
+        ABB2["ABB2 · Start / stop"]
+        ABB6["ABB6 · Calibration notifications"]
     end
 
     subgraph LIB["mendi-link (Python asyncio)"]
         SES["connect() → Mendi<br/>Bounded Queue (cap=128)"]
-        DEC["Typed Models<br/>Frame & Battery"]
+        DEC["Typed Models<br/>Frame · TimedFrame · Battery"]
         MBLL["HemoglobinCalibration<br/>Modified Beer–Lambert"]
     end
 
     OPT & IMU --> ABB1
     PWR --> ABB4
-    ABB5 -. "triggers sample" .-> OPT
+    ABB2 -. "controls sampling" .-> OPT
+    ABB6 --> SES
     ABB1 & ABB4 <--> SES
-    SES -. "request_optical=True" .-> ABB5
+    SES -. "request_optical=True" .-> ABB2
     SES --> DEC --> MBLL
 ```
 
@@ -97,4 +99,4 @@ This documentation is organized around four distinct developer needs:
 - **Tutorials** — Hands-on lessons that take you through your first BLE read ([Read your first headband](quickstart.md)) and your first concentration calculation ([Run an offline measurement](tutorials/hemoglobin.md)).
 - **How-to guides** — Focused recipes for [device discovery](how-to/device-selection.md), [optical streaming](optical-data.md), [CSV recording](how-to/hemoglobin-cli.md), [real-time signal pipelines](how-to/custom-pipeline.md), and [troubleshooting](how-to/troubleshoot.md).
 - **Reference** — Complete signatures, exceptions, and units in the [Python API](api.md), plus GATT UUIDs and wire field definitions in the [BLE & Protobuf protocol reference](reference/protocol.md).
-- **Explanation** — Deeper background on [how a measurement is formed](explanation/measurements.md) (GATT trigger timing and Modified Beer–Lambert physics) and an [architecture & codebase tour](explanation/codebase.md).
+- **Explanation** — Deeper background on [how a measurement is formed](explanation/measurements.md) (continuous capture and host timing and Modified Beer–Lambert physics) and an [architecture & codebase tour](explanation/codebase.md).

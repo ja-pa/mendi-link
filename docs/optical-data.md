@@ -10,35 +10,18 @@ Once you have [verified your BLE connection](quickstart.md), use [`headband.fram
 
 ---
 
-## Choose passive vs. requested optical capture
+## Choose a stream
 
-Depending on firmware state and host OS, a Mendi V4 headband either streams optical frames autonomously on `ABB1` or waits for a diagnostics subscription trigger on `ABB5`:
+| Goal | Call | Behavior |
+| --- | --- | --- |
+| Read live optical counts | `headband.frames(request_optical=True)` | Start continuous sampling on entry and request stop on exit. |
+| Record a session | `headband.timed_frames(request_optical=True)` | Same stream with host timing, sequence numbers and queue loss counts. |
+| Observe an existing stream | `headband.frames()` or `headband.timed_frames()` | Subscribe to `ABB1` only. An idle device may stay silent or send motion without optical counts. |
 
-| Mode | Call | How it works | When to use |
-| --- | --- | --- | --- |
-| **Requested** *(recommended default for V4 on Windows)* | `headband.frames(request_optical=True, request_pause=2.0)` | Subscribes to `ABB1` + `ABB4`, then repeatedly enables `ABB5` notifications, waits up to `3 s` for an `ABB1` frame, unsubscribes `ABB5`, and pauses `request_pause` seconds. | Devices where passive `ABB1` subscriptions stay silent or omit optical counts. |
-| **Passive** | `headband.frames()` | Subscribes only to `ABB1` notifications and yields every frame pushed by the headband. | Firmware or test harnesses that already stream `ABB1` frames continuously. |
+Use one subscription per connection. If a recorder and chart both need data, feed both from the same loop. A one-shot `await headband.frame()` reads a snapshot without starting sampling.
 
-```mermaid
-sequenceDiagram
-    participant App as Python App
-    participant Mendi as Mendi.frames(request_optical=True)
-    participant HW as Mendi V4 (BLE GATT)
-
-    App->>Mendi: async with headband.frames(request_optical=True)
-    Mendi->>HW: start_notify(ABB1) + start_notify(ABB4)
-    loop Until context exit or disconnect
-        Mendi->>HW: start_notify(ABB5)
-        HW-->>Mendi: ABB1 notification (Frame bytes, wait <= 3 s)
-        Mendi->>HW: stop_notify(ABB5)
-        Mendi-->>App: yield Frame
-        Note over Mendi: Pause request_pause seconds (default 2.0 s)
-    end
-    App->>Mendi: exit async with
-    Mendi->>HW: stop_notify(ABB4) + stop_notify(ABB1)
-```
-
----
+!!! tip "Migrating from 0.1.5"
+    Remove `request_pause` from active capture calls. It still has to be positive and finite when supplied, but no longer controls sampling. To show one update per second, keep draining the stream and update the display once per second using elapsed time.
 
 ## Collect a bounded batch of usable optical readings
 
@@ -58,7 +41,7 @@ async def main() -> None:
     target_samples = 5
     async with asyncio.timeout(60):
         async with connect() as headband:
-            async with headband.frames(request_optical=True, request_pause=1.0) as frames:
+            async with headband.frames(request_optical=True) as frames:
                 collected = 0
                 print("ir_left,red_left,ambient_left,temperature_c")
                 async for frame in frames:
@@ -110,23 +93,23 @@ def summarize_frame(frame: Frame) -> dict[str, tuple[int, int] | float]:
 
 ---
 
-## Tune polling rate and queue capacity
+## Measure delivery and queue losses
 
-### Adjusting `request_pause`
+Each [`TimedFrame`](api.md#mendi_link.client.TimedFrame) keeps the decoded `frame` and three values that apply to this subscription.
 
-In requested mode (`request_optical=True`), total time between frames equals:
+| Field | How to interpret it |
+| --- | --- |
+| `received_ns` | Host `time.perf_counter_ns()` at the BLE callback, before queuing. Subtract the first timestamp for elapsed nanoseconds. This clock has no UTC origin. |
+| `sequence_number` | Starts at 1 and advances for each accepted callback. A jump between consecutive unfiltered results means the consumer missed queued frames. |
+| `queue_dropped_total` | Cumulative oldest-frame evictions when the consumer retrieves this frame. Resets on each subscription. Frames lost before the callback are invisible to this counter. |
 
-$$\Delta t_{\text{frame}} \approx t_{\text{ABB5 subscribe}} + t_{\text{device response}} + t_{\text{ABB5 unsubscribe}} + \texttt{request\_pause}$$
+For a batch of `n` delivered frames, divide `n - 1` by elapsed seconds from first to last receipt. Skip zero-duration windows. Equal timestamps and uneven intervals are possible. Count usable, changed optical samples separately if that is the quantity your experiment needs.
 
-Lower `request_pause` (for example `request_pause=0.5`) to poll faster, or raise it (for example `request_pause=5.0`) for low-duty-cycle monitoring. `request_pause` must always be finite and strictly positive (`> 0`).
+One 60-second Mendi V4 run on Windows with the throughput preference enabled yielded **31.19 changed bilateral optical samples/s**, with a maximum gap of **117 ms**. This observation depends on the device, adapter and host. Measure each recording before assuming a fixed rate.
 
 ### Handling slow consumers (`capacity`)
 
-`headband.frames(capacity=128)` buffers raw notification bytes in a bounded `asyncio.Queue`. If your loop performs heavy plotting or synchronous I/O and lets the queue fill up:
-
-- The **oldest** pending frame in the queue is discarded (`queue.get_nowait()`), and the newest frame is appended.
-- BLE notification callbacks are never blocked.
-- Only **one** `headband.frames(...)` context and one consumer coroutine should be active per `Mendi` connection; opening a second concurrent `frames()` context raises `RuntimeError`.
+Both streams buffer 128 pending notifications by default. When full, the queue discards the oldest pending item. Increase `capacity` to absorb short stalls. For sustained losses, move blocking writes or expensive plotting out of the capture loop. Preserve receipt times across gaps and record any additional drops in downstream queues separately.
 
 ## Next steps
 

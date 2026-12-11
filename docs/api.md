@@ -15,6 +15,7 @@ from mendi_link import (
     HemoglobinCalibration,
     HemoglobinChange,
     Mendi,
+    TimedFrame,
     connect,
     discover,
 )
@@ -28,7 +29,8 @@ from mendi_link import (
 | --- | --- | --- |
 | [`discover`](#mendi_link.client.discover) | `async def` | Scan BLE advertisements for Mendi V4 peripherals and return matching `BLEDevice` objects. |
 | [`connect`](#mendi_link.client.connect) | `@asynccontextmanager` | Connect to a headband (or first discovered match), verify the V4 GATT service, and yield [`Mendi`](#mendi_link.client.Mendi). |
-| [`Mendi`](#mendi_link.client.Mendi) | `class` | Active session providing `battery()`, `frame()`, and `frames()` streaming. |
+| [`Mendi`](#mendi_link.client.Mendi) | `class` | Active session providing `battery()`, `frame()`, `frames()` and `timed_frames()`. |
+| [`TimedFrame`](#mendi_link.client.TimedFrame) | Frozen dataclass | Sensor frame, host receipt time, sequence number and cumulative queue losses. |
 | [`Battery`](#mendi_link.client.Battery) | `@dataclass(frozen=True)` | Decoded `ABB4` battery voltage (`voltage_mv`), status flags, and linear `percentage` property. |
 | [`Frame`](#frame-protobuf-message) | `google.protobuf.message.Message` | Decoded `ABB1` sensor payload with 6-axis IMU, `temperature_c`, and 3-channel optical counts. |
 | [`HemoglobinCalibration`](#mendi_link.hemoglobin.HemoglobinCalibration) | `@dataclass(frozen=True, kw_only=True)` | Validated extinction coefficients and effective path lengths with `.estimate(...)`. |
@@ -49,6 +51,12 @@ from mendi_link import (
 ::: mendi_link.client.Mendi
 
 ---
+
+## Timed notifications
+
+::: mendi_link.client.TimedFrame
+
+See [Measure delivery and queue losses](optical-data.md#measure-delivery-and-queue-losses) for the clock and counter semantics.
 
 ## Battery telemetry { #battery }
 
@@ -99,14 +107,16 @@ from mendi_link import (
 
 ## GATT UUID constants
 
-`mendi_link.client` also defines the four 128-bit GATT UUID strings used on the wire (see [BLE & Protobuf protocol reference](reference/protocol.md) for wire behavior):
+`mendi_link.client` also defines the following 128-bit GATT UUID strings used on the wire (see [BLE & Protobuf protocol reference](reference/protocol.md) for wire behavior):
 
 | Constant | UUID string | Role |
 | --- | --- | --- |
 | `mendi_link.client.SERVICE` | `fc3eabb0-c6c4-49e6-922a-6e551c455af5` | Mendi V4 primary BLE GATT service. |
 | `mendi_link.client.FRAME` | `fc3eabb1-c6c4-49e6-922a-6e551c455af5` | `ABB1` sensor `Frame` characteristic. |
+| `mendi_link.client.SENSOR` | `fc3eabb2-c6c4-49e6-922a-6e551c455af5` | `ABB2` optical start and stop commands. |
 | `mendi_link.client.ADC` | `fc3eabb4-c6c4-49e6-922a-6e551c455af5` | `ABB4` battery `Adc` characteristic. |
-| `mendi_link.client.DIAGNOSTICS` | `fc3eabb5-c6c4-49e6-922a-6e551c455af5` | `ABB5` diagnostics notification trigger. |
+| `mendi_link.client.DIAGNOSTICS` | `fc3eabb5-c6c4-49e6-922a-6e551c455af5` | `ABB5` diagnostics for comparison tests. |
+| `mendi_link.client.CALIBRATION` | `fc3eabb6-c6c4-49e6-922a-6e551c455af5` | `ABB6` calibration notifications during active sampling. |
 
 ---
 
@@ -115,7 +125,7 @@ from mendi_link import (
 | Exception | Raised by | Condition |
 | --- | --- | --- |
 | `TimeoutError` | `connect(device=None)`, `asyncio.timeout(...)` | No matching BLE advertisement found within `timeout`, GATT handshake timed out, or caller deadline expired. |
-| `ValueError` | `connect()`, `Battery.decode()`, `Mendi.battery()`, `Mendi.frames()`, `HemoglobinCalibration`, `estimate()` | Missing V4 GATT service; zero/absent battery voltage; invalid `capacity` or `request_pause`; invalid calibration matrix; non-positive ambient-corrected optical counts. |
-| `RuntimeError` | `Mendi.frames()` | Calling `headband.frames()` while another `frames()` subscription is already active on the same `Mendi` session. |
-| `bleak.exc.BleakError` | `discover()`, `connect()`, `battery()`, `frame()`, `frames()` | Adapter powered off, missing OS Bluetooth permissions, GATT read/notify rejection, or unexpected transport error. |
-| `google.protobuf.message.DecodeError` | `Battery.decode()`, `battery()`, `frame()`, `frames()` | Corrupted or truncated Protocol Buffers payload received on `ABB1` or `ABB4`. |
+| `ValueError` | `connect()`, `Battery.decode()`, `Mendi.battery()`, `Mendi.frames()`, `Mendi.timed_frames()`, `HemoglobinCalibration`, `estimate()` | Missing V4 GATT service; zero/absent battery voltage; invalid `capacity` or `request_pause`; invalid calibration matrix; non-positive ambient-corrected optical counts. |
+| `RuntimeError` | `Mendi.frames()`, `Mendi.timed_frames()` | Opening a second subscription of either kind on the same `Mendi` session. |
+| `bleak.exc.BleakError` | `discover()`, `connect()`, `battery()`, `frame()`, `frames()`, `timed_frames()` | Adapter powered off, missing OS Bluetooth permissions, GATT read, write or notification rejection, or unexpected transport error. |
+| `google.protobuf.message.DecodeError` | `Battery.decode()`, `battery()`, `frame()`, `frames()`, `timed_frames()` | Corrupted or truncated Protocol Buffers payload received on `ABB1` or `ABB4`. |

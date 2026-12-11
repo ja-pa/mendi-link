@@ -49,10 +49,10 @@ Install either from a prebuilt GitHub Release wheel or directly from a local sou
 
 === "From GitHub Release wheel"
 
-    Download the `.whl` archive from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases) (for example `mendi_link-0.1.5-py3-none-any.whl`) and install it:
+    Download the `.whl` archive from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases) (for example `mendi_link-0.1.6-py3-none-any.whl`) and install it:
 
     ```sh
-    python -m pip install mendi_link-0.1.5-py3-none-any.whl
+    python -m pip install mendi_link-0.1.6-py3-none-any.whl
     ```
 
 ---

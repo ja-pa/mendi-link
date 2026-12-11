@@ -14,7 +14,7 @@ The bundled CLI script uses a single initial frame as its baseline for simplicit
 
 ```mermaid
 flowchart LR
-    STREAM["Mendi.frames()"] --> VALID{"ir > amb &<br/>red > amb?"}
+    STREAM["Mendi.timed_frames()"] --> VALID{"ir > amb &<br/>red > amb?"}
     VALID -- "No" --> SKIP["Skip idle frame"]
     VALID -- "Yes" --> BASE{"Baseline<br/>ready?"}
     BASE -- "Collecting N" --> ACCUM["Average N resting<br/>frames → Baseline"]
@@ -27,7 +27,7 @@ flowchart LR
 
 ## 1. Average multiple frames for a stable baseline
 
-A noisy single-frame baseline introduces a constant offset into every subsequent $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ sample in the session. Averaging the ambient-corrected counts over 5–15 resting frames produces a much cleaner reference `Frame`:
+A noisy single-frame baseline introduces a constant offset into every subsequent $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ sample in the session. Average ambient-corrected counts over a resting interval chosen for your experiment. At 30 frames/s, five frames cover only a fraction of a second. Use receipt times to define the interval.
 
 ```python
 from collections.abc import Iterable
@@ -87,7 +87,7 @@ def motion_step(current: Frame, previous: Frame) -> tuple[float, float]:
 
 ## 3. Complete pipeline: baseline + motion check + live estimation
 
-This self-contained script collects a 5-frame resting baseline, monitors battery level before starting, flags motion spikes, and prints clean estimates:
+This self-contained script collects a five-second resting baseline using host receipt times, monitors battery level before starting, flags motion spikes, and prints estimates with motion flags:
 
 ```python
 import asyncio
@@ -113,16 +113,23 @@ async def run_session(calibration: HemoglobinCalibration, accel_limit: float = 1
         if battery.percentage < 10 and not battery.charging:
             print(f"Warning: low headband battery ({battery.voltage_mv} mV)")
 
-        async with headband.frames(request_optical=True, request_pause=1.0) as stream:
-            # Phase 1: Collect 5 usable baseline frames
+        async with headband.timed_frames(request_optical=True) as stream:
             resting: list[Frame] = []
-            print("Collecting 5 resting baseline frames—keep still...")
+            print("Keep still for five seconds...")
             async with asyncio.timeout(40):
-                async for frame in stream:
-                    if is_usable(frame):
-                        resting.append(frame)
-                        if len(resting) == 5:
-                            break
+                first_ns = None
+                async for item in stream:
+                    if item.queue_dropped_total:
+                        raise RuntimeError("Host queue overflow during baseline")
+                    if not is_usable(item.frame):
+                        continue
+                    if first_ns is None:
+                        first_ns = item.received_ns
+                    resting.append(item.frame)
+                    if item.received_ns - first_ns >= 5_000_000_000:
+                        break
+                else:
+                    raise RuntimeError("Disconnected during baseline")
 
             baseline = Frame(
                 ir_left=round(sum(f.ir_left - f.ambient_left for f in resting) / len(resting)),
@@ -134,7 +141,8 @@ async def run_session(calibration: HemoglobinCalibration, accel_limit: float = 1
             # Phase 2: Stream 10 post-baseline estimates with motion gating
             print("step,delta_hbo_um,delta_hbr_um,temp_c,motion_ok")
             emitted = 0
-            async for frame in stream:
+            async for item in stream:
+                frame = item.frame
                 if not is_usable(frame):
                     continue
                 motion_ok = accel_jump(frame, prev_frame) <= accel_limit
@@ -153,33 +161,51 @@ async def run_session(calibration: HemoglobinCalibration, accel_limit: float = 1
 
 ## 4. Record and replay raw Protobuf frames
 
-Always archive raw `Frame` messages during experiments so you can re-analyze sessions with updated calibrations, alternate channels (`left` vs. `right`), or bandpass filters. Each `Frame` supports both compact binary wire serialization (`SerializeToString()` / `Frame.FromString()`) and Python `pickle`:
+Keep the original counts so you can change calibration or channel later. Capture a bounded batch with `timed_frames()` and save it after leaving the stream. This keeps file I/O out of the callback path. For long sessions, send batches to a separate writer and track its backlog.
 
 ```python
+import asyncio
 import json
-import time
 from base64 import b64decode, b64encode
 from pathlib import Path
-from mendi_link import Frame
+from mendi_link import Frame, TimedFrame, connect
 
 
-def save_frame_jsonl(path: Path, frame: Frame, timestamp_s: float | None = None) -> None:
-    """Append a timestamped binary-accurate Frame payload to a JSON Lines file."""
-    record = {
-        "ts": time.monotonic() if timestamp_s is None else timestamp_s,
-        "pb_b64": b64encode(frame.SerializeToString()).decode("ascii"),
-    }
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record) + "\n")
+async def record(path: Path) -> None:
+    async with connect() as headband:
+        async with asyncio.timeout(30):
+            async with headband.timed_frames(request_optical=True) as stream:
+                batch = [await anext(stream) for _ in range(100)]
+
+    with path.open("x", encoding="utf-8") as handle:
+        for item in batch:
+            row = {
+                "received_ns": item.received_ns,
+                "sequence_number": item.sequence_number,
+                "queue_dropped_total": item.queue_dropped_total,
+                "pb_b64": b64encode(item.frame.SerializeToString()).decode("ascii"),
+            }
+            handle.write(json.dumps(row) + "\n")
 
 
-def load_frames_jsonl(path: Path) -> list[tuple[float, Frame]]:
-    """Replay recorded (timestamp, Frame) pairs from disk."""
-    replayed: list[tuple[float, Frame]] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            record = json.loads(line)
-            frame = Frame.FromString(b64decode(record["pb_b64"]))
-            replayed.append((float(record["ts"]), frame))
-    return replayed
+def replay(path: Path) -> list[TimedFrame]:
+    with path.open(encoding="utf-8") as handle:
+        return [
+            TimedFrame(
+                frame=Frame.FromString(b64decode(row["pb_b64"])),
+                received_ns=row["received_ns"],
+                sequence_number=row["sequence_number"],
+                queue_dropped_total=row["queue_dropped_total"],
+            )
+            for row in map(json.loads, handle)
+        ]
+
+
+if __name__ == "__main__":
+    path = Path("session.jsonl")
+    asyncio.run(record(path))
+    samples = replay(path)
+    print(len(samples), samples[-1].queue_dropped_total)
 ```
+
+Use a fresh filename per subscription. The example creates the file only after all 100 frames arrive and refuses to overwrite an existing session. Subtract the first `received_ns` to reconstruct elapsed time. Store a separate wall-clock reference if you need to align the session with external events.
