@@ -17,7 +17,7 @@ Public exports:
       (``delta_hbo_um``) and deoxygenated (``delta_hbr_um``) hemoglobin in µM.
 """
 
-from .client import Battery, Mendi, connect, discover
+from .client import Battery, Mendi, TimedFrame, connect, discover
 from .hemoglobin import HemoglobinCalibration, HemoglobinChange
 from .mendi_v4_pb2 import Frame
 
@@ -27,6 +27,7 @@ __all__ = [
     "HemoglobinCalibration",
     "HemoglobinChange",
     "Mendi",
+    "TimedFrame",
     "connect",
     "discover",
 ]

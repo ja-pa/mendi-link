@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from math import isfinite
+from time import perf_counter_ns
 
 from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
@@ -19,6 +20,16 @@ from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 
 from .mendi_v4_pb2 import Adc, Frame
+
+
+@dataclass(frozen=True, slots=True)
+class TimedFrame:
+    """Host receipt time and one-based sequence within a single subscription."""
+
+    frame: Frame
+    received_ns: int
+    sequence_number: int
+    queue_dropped_total: int
 
 SERVICE = "fc3eabb0-c6c4-49e6-922a-6e551c455af5"
 """Primary BLE GATT service UUID advertised and exposed by Mendi V4 headbands."""
@@ -217,28 +228,44 @@ class Mendi:
                                 print(frame.ir_left, frame.red_left, frame.ambient_left)
             ```
         """
+        async def decoded(stream: AsyncIterator[TimedFrame]) -> AsyncIterator[Frame]:
+            async for sample in stream:
+                yield sample.frame
+
+        async with self.timed_frames(capacity, request_optical=request_optical,
+                                     request_pause=request_pause) as stream:
+            yield decoded(stream)
+
+    @asynccontextmanager
+    async def timed_frames(
+        self, capacity: int = 128, *, request_optical: bool = False, request_pause: float = 2.0
+    ) -> AsyncIterator[AsyncIterator[TimedFrame]]:
+        """Like frames(), with perf_counter_ns callback times and host queue loss counts."""
         if not isfinite(request_pause) or request_pause <= 0:
             raise ValueError("request_pause must be finite and positive")
         if capacity < 1:
             raise ValueError("capacity must be positive")
         if self._streaming:
             raise RuntimeError("A frame subscription is already active")
-        queue: asyncio.Queue[bytes | None] = asyncio.Queue(capacity)
+        queue: asyncio.Queue[tuple[int, int, bytes] | None] = asyncio.Queue(capacity)
         closed = asyncio.Event()
-
-        def enqueue(payload: bytes | None) -> None:
-            if queue.full():
-                queue.get_nowait()
-            queue.put_nowait(payload)
+        sequence = dropped = 0
 
         def receive(_sender: BleakGATTCharacteristic, data: bytearray) -> None:
-            if not closed.is_set():
-                enqueue(bytes(data))
+            nonlocal sequence, dropped
+            received_ns = perf_counter_ns()
+            if closed.is_set():
+                return
+            sequence += 1
+            if queue.full():
+                queue.get_nowait()
+                dropped += 1
+            queue.put_nowait((received_ns, sequence, bytes(data)))
 
         def ignore_notification(_sender: BleakGATTCharacteristic, _data: bytearray) -> None:
             pass
 
-        async def iterate() -> AsyncIterator[Frame]:
+        async def iterate() -> AsyncIterator[TimedFrame]:
             while self._client.is_connected and not closed.is_set():
                 try:
                     async with asyncio.timeout(1):
@@ -247,7 +274,8 @@ class Mendi:
                     continue
                 if payload is None or closed.is_set() or not self._client.is_connected:
                     return
-                yield Frame.FromString(payload)
+                stamp, number, data = payload
+                yield TimedFrame(Frame.FromString(data), stamp, number, dropped)
 
         async def unsubscribe(uuid: str) -> None:
             if self._client.is_connected:
@@ -290,7 +318,8 @@ class Mendi:
                         yield iterate()
                     finally:
                         closed.set()
-                        enqueue(None)
+                        if queue.empty():
+                            queue.put_nowait(None)
         finally:
             self._streaming = False
 

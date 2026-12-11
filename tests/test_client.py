@@ -2,7 +2,7 @@ import asyncio
 import pickle
 import sys
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from google.protobuf.message import DecodeError
 from mendi_link import Battery, Frame, Mendi
@@ -36,6 +36,20 @@ class WireTests(unittest.TestCase):
 
 
 class StreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timing_precedes_dequeue_and_counts_queue_loss(self):
+        client = Mock(is_connected=True, start_notify=AsyncMock(), stop_notify=AsyncMock())
+        async with Mendi(client).timed_frames(capacity=2) as frames:
+            receive = client.start_notify.await_args.args[1]
+            with patch("mendi_link.client.perf_counter_ns", side_effect=[100, 200, 200]):
+                for value in (1, 2, 3):
+                    receive(None, Frame(ir_left=value).SerializeToString())
+            for number in (2, 3):
+                sample = await anext(frames)
+                self.assertEqual(sample.frame.ir_left, number)
+                self.assertEqual(sample.sequence_number, number)
+                self.assertEqual(sample.received_ns, 200)
+                self.assertEqual(sample.queue_dropped_total, 1)
+
     async def test_native_stream_matches_android_capture(self):
         client = Mock(is_connected=True, start_notify=AsyncMock(), stop_notify=AsyncMock(),
                       write_gatt_char=AsyncMock())
