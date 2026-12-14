@@ -111,6 +111,104 @@ One 60-second Mendi V4 run on Windows with the throughput preference enabled yie
 
 Both streams buffer 128 pending notifications by default. When full, the queue discards the oldest pending item. Increase `capacity` to absorb short stalls. For sustained losses, move blocking writes or expensive plotting out of the capture loop. Preserve receipt times across gaps and record any additional drops in downstream queues separately.
 
+## Experimental heart rate
+
+Use the existing optical stream. Keep a rolling buffer for each subscription
+and compute pulse rate off the BLE event loop. You can also pass the same
+60-second buffer used for breathing to both functions.
+
+```python
+import asyncio
+from collections import deque
+
+from mendi_link import estimate_heart_rate
+
+
+async def monitor_pulse(headband):
+    window = deque()
+    next_update = None
+    async with headband.timed_frames(request_optical=True) as stream:
+        async for sample in stream:
+            now = sample.received_ns
+            window.append(sample)
+            while window[0].received_ns < now - 16_000_000_000:
+                window.popleft()
+            if next_update is None:
+                next_update = now + 16_000_000_000
+            if now >= next_update:
+                next_update = now + 2_000_000_000
+                result = await asyncio.to_thread(estimate_heart_rate, list(window))
+                if result is None:
+                    print("Pulse estimate unavailable")
+                else:
+                    print(f"{result.bpm:.1f} BPM ({result.agreeing_channels} channels)")
+```
+
+The estimator uses the last 16 seconds and requires at least 15 seconds at
+10 frames/s or more, consecutive sequence numbers, a stable queue loss count
+and no receipt gap over 400 ms. It subtracts ambient counts and searches for
+a concentrated spectral peak in each detrended, Hann-windowed signal.
+Both pulse wavelengths must agree within 3 BPM. At least one forehead IR
+peak must be within 3 BPM of their mean. The result reports that mean in
+the range 43–165 BPM, the number of agreeing channels (3 or 4) and the
+actual window duration in seconds.
+
+Treat `None` as unavailable. Shared motion, harmonics or poor sensor contact
+can still produce a misleading estimate. This experimental optical estimate
+has no independent clinical validation. Do not use it for medical monitoring
+or to derive individual beat intervals.
+
+## Experimental breathing rate
+
+Call this helper every few seconds with consecutive samples from one subscription.
+A new subscription needs a fresh buffer. No additional dependencies are required.
+
+```python
+import asyncio
+from collections import deque
+
+from mendi_link import estimate_breathing_rate
+
+
+async def monitor_breathing(headband):
+    window = deque()
+    next_update = None
+    async with headband.timed_frames(request_optical=True) as stream:
+        async for sample in stream:
+            now = sample.received_ns
+            window.append(sample)
+            while window[0].received_ns < now - 60_000_000_000:
+                window.popleft()
+            if next_update is None:
+                next_update = now + 60_000_000_000
+            if now >= next_update:
+                next_update = now + 5_000_000_000
+                result = await asyncio.to_thread(estimate_breathing_rate, list(window))
+                if result is None:
+                    print("Breathing estimate unavailable")
+                else:
+                    print(result.breaths_per_minute, "breaths/min (experimental)",
+                          result.agreeing_axes, "axes agree")
+```
+
+The function examines the last 60 seconds and requires at least 59 seconds
+of coverage at 10 frames/s or more. Gaps over 400 ms, sequence breaks,
+queue losses, large excursions or ambiguous spectra return `None`.
+A missing estimate says nothing about whether the wearer is breathing.
+
+After linear detrending and Hann windowing, the estimator searches for a
+shared accelerometer rhythm from 6 to 28 cycles/min. It uses uniform spacing
+over the measured span to tolerate bursty BLE delivery. At least two axes
+must show a concentrated peak within 1.2 cycles/min of the combined peak.
+The 0.1/min search grid describes numerical spacing, not accuracy.
+`BreathingEstimate.window_seconds` reports the analyzed span.
+`agreeing_axes` counts axes, not independent sensors.
+
+Use only for exploratory recordings at rest. Regular movements, posture
+changes and harmonics can produce false estimates. Thresholds are heuristic.
+Paced cues do not establish actual respiratory rate. Never use this output
+for clinical decisions, alarms or apnea detection.
+
 ## Next steps
 
 - Convert streamed counts into $\Delta\text{HbO}_2$ and $\Delta\text{HbR}$ CSV files in [Record changes as CSV](how-to/hemoglobin-cli.md).

@@ -36,7 +36,7 @@ python -m pip install .
 Or install a prebuilt `.whl` from [GitHub Releases](https://github.com/ja-pa/mendi-link/releases):
 
 ```sh
-python -m pip install mendi_link-0.1.6-py3-none-any.whl
+python -m pip install mendi_link-0.1.7-py3-none-any.whl
 ```
 
 ---
@@ -144,6 +144,21 @@ python docs/examples/stream_hemoglobin.py --calibration calibration.toml --chann
 
 ---
 
+### Experimental pulse rate in BPM
+
+Pass 16 seconds of consecutive `TimedFrame` samples to `estimate_heart_rate`.
+Read `result.bpm` when the two pulse wavelengths and at least one forehead
+IR channel agree. A missing estimate is returned as `None`. Motion can affect
+all channels together. See the [streaming example](docs/optical-data.md#experimental-heart-rate).
+
+### Experimental breathing rate from motion
+
+Use `estimate_breathing_rate` with a minute of consecutive `TimedFrame` samples
+while seated and still. It returns a possible breathing rhythm from the
+accelerometer or `None` if the signal fails quality checks. Rhythmic head motion
+can mimic breathing. This feature has no independent respiratory validation.
+See the [streaming example and limitations](docs/optical-data.md#experimental-breathing-rate).
+
 ## Public API summary
 
 | Call | Behavior |
@@ -154,6 +169,8 @@ python docs/examples/stream_hemoglobin.py --calibration calibration.toml --chann
 | `await headband.frame()` | Reads a single `Frame` snapshot from `ABB1` (`acc_x/y/z`, `ang_x/y/z`, `temperature_c`, `ir_*`, `red_*`, `ambient_*`). |
 | `async with headband.frames(capacity=128, *, request_optical=False, request_pause=2.0) as frames` | Streams `ABB1` notifications through a bounded drop-oldest queue. Supports one active subscription per session. |
 | `async with headband.timed_frames(request_optical=True) as stream` | Same options as `frames()`. Yields `TimedFrame(frame, received_ns, sequence_number, queue_dropped_total)`. Both methods share one subscription slot. |
+| `estimate_heart_rate(samples)` | Returns `HeartRateEstimate(bpm, agreeing_channels, window_seconds)` or `None`. |
+| `estimate_breathing_rate(samples)` | Returns `BreathingEstimate(breaths_per_minute, agreeing_axes, window_seconds)` or `None`. |
 | `calibration.estimate(frame, *, baseline, channel="left")` | Computes `HemoglobinChange(delta_hbo_um, delta_hbr_um)` in $\mu\text{mol/L}$. Raises `ValueError` on non-positive ambient-corrected counts. |
 
 ---
